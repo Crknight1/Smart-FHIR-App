@@ -53,6 +53,7 @@
         <div class="result"><dt>HDL</dt><dd id="hdl">Not recorded</dd></div>
         <div class="result"><dt>LDL</dt><dd id="ldl">Not recorded</dd></div>
       </dl>
+      <section aria-labelledby="procedures-heading" style="margin-top:1.5rem"><h2 id="procedures-heading">Procedure</h2><p id="hip-procedure">Loading procedure…</p></section>
       <p><a href="./" id="sign-out">Sign out</a></p>
     </section>
   </main>
@@ -68,8 +69,9 @@
         showPatient(patient);
         document.getElementById("signed-out").hidden = true;
         document.getElementById("record").hidden = false;
-        return searchObservations(client, client.patient.id).then(function (observations) {
-          showObservations(observations);
+        return Promise.all([searchObservations(client, client.patient.id), searchHipProcedure(client, client.patient.id)]).then(function (rows) {
+          showObservations(rows[0]);
+          showHipProcedure(rows[1]);
         }).catch(function () {
           document.getElementById("loading").hidden = true;
           document.getElementById("results").hidden = false;
@@ -202,6 +204,41 @@
       return items.filter(Boolean).sort(function (a, b) {
         return dateValue(observationDate(b)) - dateValue(observationDate(a));
       })[0] || null;
+    }
+
+    // This requests only the signed-in patient's Procedure resources and filters
+    // the returned code fields for SNOMED-CT 443435007; students see the matching procedure or a not-recorded message.
+    function searchHipProcedure(client, patientId) {
+      var query = "Procedure?patient=" + encodeURIComponent(patientId) + "&_count=100";
+      return client.request(query).then(function (bundle) {
+        return ((bundle && bundle.entry) || []).map(function (entry) {
+          return entry && entry.resource;
+        }).filter(Boolean).filter(function (procedure) {
+          return (procedure.code && procedure.code.coding || []).some(function (coding) {
+            return coding.system === "http://snomed.info/sct" && coding.code === "443435007";
+          });
+        });
+      });
+    }
+
+    // This reads Procedure.code.text/display for the matching SNOMED procedure;
+    // students see the right hip replacement and its date when available.
+    function showHipProcedure(procedures) {
+      var node = document.getElementById("hip-procedure");
+      if (!procedures.length) {
+        node.textContent = "No matching procedure recorded.";
+        return;
+      }
+      procedures.sort(function (a, b) {
+        return Date.parse(b.performedDateTime || "") - Date.parse(a.performedDateTime || "");
+      });
+      var item = procedures[0];
+      var coding = ((item.code && item.code.coding) || []).filter(function (entry) {
+        return entry.code === "443435007";
+      })[0];
+      node.textContent = (item.code && item.code.text) || (coding && coding.display) || "Total replacement of right hip joint";
+      var date = item.performedDateTime || (item.performedPeriod && item.performedPeriod.start);
+      if (date) node.textContent += " · Date: " + date;
     }
 
     // This safely reads the Patient.name list and its text/given/family fields;
