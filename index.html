@@ -19,7 +19,7 @@
     .result dt { font-weight: 650; } .result dd { margin: 0; }
     .date { display: block; color: #3f4c59; font-size: .9rem; margin-top: .15rem; }
     .status { margin: .5rem 0 0; } .error { color: #7a1c1c; }
-    button, textarea { font: inherit; } textarea { width: 100%; min-height: 5rem; margin-top: .5rem; } #shl-qr { margin-top: .75rem; }
+    button, textarea { font: inherit; } textarea { width: 100%; min-height: 5rem; margin-top: .5rem; } #shl-qr { margin-top: .75rem; } #shl-qr canvas { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
     a { color: #064f87; }
     @media (max-width: 28rem) { dl, .result { grid-template-columns: 1fr; gap: .15rem; } dd { margin-bottom: .45rem; } }
   </style>
@@ -322,7 +322,7 @@
       var qrModule = await import("https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm");
       var toCanvas = qrModule.toCanvas || (qrModule.default && qrModule.default.toCanvas);
       if (!toCanvas) throw new Error("QR code support is unavailable. Copy the link above instead.");
-      await toCanvas(canvas, viewer, { width: 240, errorCorrectionLevel: "L", margin: 2 });
+      await toCanvas(canvas, viewer, { width: 480, errorCorrectionLevel: "L", margin: 4 });
       status.textContent = "Your encrypted SMART Health Link is ready. Share it only with someone you trust.";
     }
 
