@@ -248,35 +248,54 @@
       return { resourceType: "Bundle", type: "document", timestamp: new Date().toISOString(), entry: entries };
     }
 
-    // This encrypts the IPS and encodes the embedded JWE as a SMART Health Link;
-    // students see a copyable encrypted shlink URI and QR code without uploading data.
+    // This compresses and encrypts the IPS in the browser, then creates an
+    // embedded SMART Health Link; students see a smaller QR code without any upload.
     async function createSmartHealthLink() {
       var status = document.getElementById("shl-status");
-      status.textContent = "Encrypting your IPS…";
-      var jose = await import("https://cdn.jsdelivr.net/npm/jose@4.15.5/+esm");
+      status.textContent = "Compressing and encrypting your IPS…";
+      if (typeof CompressionStream === "undefined") {
+        throw new Error("This browser cannot compress the IPS for a QR code. Try a current browser.");
+      }
+      var plain = new TextEncoder().encode(JSON.stringify(buildIpsBundle()));
+      var compressedStream = new Blob([plain]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+      var compressed = new Uint8Array(await new Response(compressedStream).arrayBuffer());
       var keyBytes = crypto.getRandomValues(new Uint8Array(32));
-      var key = jose.base64url.encode(keyBytes);
-      var encrypted = await new jose.CompactEncrypt(new TextEncoder().encode(JSON.stringify(buildIpsBundle())))
-        .setProtectedHeader({ alg: "dir", enc: "A256GCM", cty: "application/fhir+json" }).encrypt(keyBytes);
-      var payload = { embedded: encrypted, key: key, label: "International Patient Summary", v: 1 };
-      var bytes = new TextEncoder().encode(JSON.stringify(payload)), binary = "";
-      bytes.forEach(function (byte) { binary += String.fromCharCode(byte); });
-      var encoded = btoa(binary).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_");
-      var link = "shlink:/" + encoded;
+      var iv = crypto.getRandomValues(new Uint8Array(12));
+      var protectedHeader = base64url(JSON.stringify({
+        alg: "dir", enc: "A256GCM", cty: "application/fhir+json", zip: "DEF"
+      }));
+      var cryptoKey = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["encrypt"]);
+      var encryptedWithTag = new Uint8Array(await crypto.subtle.encrypt({
+        name: "AES-GCM", iv: iv, additionalData: new TextEncoder().encode(protectedHeader), tagLength: 128
+      }, cryptoKey, compressed));
+      var tagStart = encryptedWithTag.length - 16;
+      var encrypted = protectedHeader + ".." + base64url(iv) + "." +
+        base64url(encryptedWithTag.slice(0, tagStart)) + "." +
+        base64url(encryptedWithTag.slice(tagStart));
+      var payload = {
+        embedded: encrypted,
+        key: base64url(keyBytes),
+        label: "International Patient Summary",
+        v: 1
+      };
+      var link = "shlink:/" + base64url(JSON.stringify(payload));
+      var viewer = "https://viewer.tcpdev.org/shlink.html#" + link;
       var box = document.getElementById("shl-link");
-      box.hidden = false; box.value = link;
+      box.hidden = false;
+      box.value = viewer;
       var qr = document.getElementById("shl-qr");
       qr.textContent = "";
-      try {
-        if (typeof QRCode === "undefined") throw new Error("QR code library unavailable");
-        new QRCode(qr, { text: link, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.L });
-        status.textContent = "Your encrypted SMART Health Link is ready. Share it only with someone you trust.";
-      } catch (qrError) {
-        // Long embedded IPS links can exceed the QR library's capacity; keep the
-        // generated link available so students can copy it instead of seeing a failure.
-        qr.textContent = "This encrypted link is too long to fit in a QR code. Copy the link above to share it.";
-        status.textContent = "Your encrypted SMART Health Link is ready to copy. Share it only with someone you trust.";
-      }
+      new QRCode(qr, { text: viewer, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.L });
+      status.textContent = "Your encrypted SMART Health Link is ready. Share it only with someone you trust.";
+    }
+
+    // This encodes text or bytes as base64url for JWE and SMART Health Link fields;
+    // students see the compact encrypted link in the copy box and QR code.
+    function base64url(value) {
+      var bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
+      var binary = "";
+      bytes.forEach(function (byte) { binary += String.fromCharCode(byte); });
+      return btoa(binary).replace(/=+$/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
     }
 
     // This requests only the signed-in patient's Procedure resources and filters
