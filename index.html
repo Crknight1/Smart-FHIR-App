@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Patient record | SMART Patient App</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
   <style>
     :root { color-scheme: light; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #18212b; background: #f4f7f9; }
     body { margin: 0; padding: 1rem; line-height: 1.55; font-size: 1rem; }
@@ -285,7 +285,13 @@
       box.value = viewer;
       var qr = document.getElementById("shl-qr");
       qr.textContent = "";
-      new QRCode(qr, { text: viewer, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.L });
+      var canvas = document.createElement("canvas");
+      qr.appendChild(canvas);
+      await new Promise(function (resolve, reject) {
+        QRCode.toCanvas(canvas, viewer, { width: 240, errorCorrectionLevel: "L", margin: 2 }, function (error) {
+          if (error) reject(error); else resolve();
+        });
+      });
       status.textContent = "Your encrypted SMART Health Link is ready. Share it only with someone you trust.";
     }
 
@@ -295,7 +301,7 @@
       var bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
       var binary = "";
       bytes.forEach(function (byte) { binary += String.fromCharCode(byte); });
-      return btoa(binary).replace(/=+$/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+      return btoa(binary).replace(/=+$/g, "").split("+").join("-").split("/").join("_");
     }
 
     // This requests only the signed-in patient's Procedure resources and filters
