@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Patient record | SMART Patient App</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <style>
     :root { color-scheme: light; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #18212b; background: #f4f7f9; }
     body { margin: 0; padding: 1rem; line-height: 1.55; font-size: 1rem; }
@@ -19,6 +20,7 @@
     .result dt { font-weight: 650; } .result dd { margin: 0; }
     .date { display: block; color: #3f4c59; font-size: .9rem; margin-top: .15rem; }
     .status { margin: .5rem 0 0; } .error { color: #7a1c1c; }
+    button, textarea { font: inherit; } textarea { width: 100%; min-height: 5rem; margin-top: .5rem; } #shl-qr { margin-top: .75rem; }
     a { color: #064f87; }
     @media (max-width: 28rem) { dl, .result { grid-template-columns: 1fr; gap: .15rem; } dd { margin-bottom: .45rem; } }
   </style>
@@ -54,24 +56,29 @@
         <div class="result"><dt>LDL</dt><dd id="ldl">Not recorded</dd></div>
       </dl>
       <section aria-labelledby="procedures-heading" style="margin-top:1.5rem"><h2 id="procedures-heading">Procedure</h2><p id="hip-procedure">Loading procedure…</p></section>
+      <section aria-labelledby="share-heading" style="margin-top:1.5rem"><h2 id="share-heading">Share your IPS</h2><p>Create an encrypted SMART Health Link containing this patient record, the requested results, and matching procedure.</p><button id="create-shl" type="button">Create SMART Health Link</button><p id="shl-status" class="status" role="status"></p><textarea id="shl-link" aria-label="SMART Health Link" hidden readonly></textarea><div id="shl-qr" aria-label="QR code for SMART Health Link"></div></section>
       <p><a href="./" id="sign-out">Sign out</a></p>
     </section>
   </main>
   <script>
     var params = new URLSearchParams(location.search);
     var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
+    var currentPatient = null, currentObservations = [], currentProcedure = [];
 
     // This waits for the existing SMART authorization, reads the signed-in Patient,
     // then requests only that patient's matching observations; students see identity
     // first and either four recent result rows, an empty state, or a readable error.
     FHIR.oauth2.ready().then(function (client) {
       return client.patient.read().then(function (patient) {
+        currentPatient = patient;
         showPatient(patient);
         document.getElementById("signed-out").hidden = true;
         document.getElementById("record").hidden = false;
         return Promise.all([searchObservations(client, client.patient.id), searchHipProcedure(client, client.patient.id)]).then(function (rows) {
-          showObservations(rows[0]);
-          showHipProcedure(rows[1]);
+          currentObservations = rows[0];
+          currentProcedure = rows[1].filter(isRightHipReplacement);
+          showObservations(currentObservations);
+          showHipProcedure(currentProcedure);
         }).catch(function () {
           document.getElementById("loading").hidden = true;
           document.getElementById("results").hidden = false;
@@ -82,6 +89,9 @@
       if (cameBackFromAuth) showError("We couldn't load your patient record. Please sign in again.");
     });
 
+    document.getElementById("create-shl").addEventListener("click", function () {
+      createSmartHealthLink().catch(function (error) { document.getElementById("shl-status").textContent = "Could not create the health link. " + (error.message || String(error)); });
+    });
     document.getElementById("sign-out").addEventListener("click", function (event) {
       event.preventDefault();
       sessionStorage.clear();
@@ -206,6 +216,61 @@
       })[0] || null;
     }
 
+    // This reads Procedure.code.coding for SNOMED-CT 443435007; students see only
+    // the requested total replacement of the right hip joint in the shared IPS.
+    function isRightHipReplacement(procedure) {
+      return (procedure.code && procedure.code.coding || []).some(function (coding) {
+        return coding.system === "http://snomed.info/sct" && coding.code === "443435007";
+      });
+    }
+
+    // This builds an IPS document from the signed-in Patient and allowed results;
+    // students see only the requested Observation codes and matching Procedure in the link.
+    function buildIpsBundle() {
+      var allowed = ["8302-2", "85354-9", "8480-6", "8462-4", "2085-9", "13457-7"];
+      var observations = currentObservations.filter(function (item) {
+        return observationCodes(item).some(function (code) { return allowed.indexOf(code) !== -1; });
+      });
+      var resources = [currentPatient].concat(observations, currentProcedure);
+      resources.forEach(function (item) { if (!item.id) item.id = crypto.randomUUID(); });
+      var entries = resources.map(function (item) { return { fullUrl: "urn:uuid:" + item.id, resource: item }; });
+      var composition = {
+        resourceType: "Composition", id: crypto.randomUUID(), status: "final",
+        type: { coding: [{ system: "http://loinc.org", code: "60591-5", display: "Patient summary Document" }] },
+        subject: { reference: "urn:uuid:" + currentPatient.id }, date: new Date().toISOString(),
+        title: "International Patient Summary", author: [{ display: "SMART Patient App" }],
+        section: [
+          { title: "Results", code: { coding: [{ system: "http://loinc.org", code: "30954-2" }] }, entry: observations.map(function (item) { return { reference: "urn:uuid:" + item.id }; }) },
+          { title: "Procedures", entry: currentProcedure.map(function (item) { return { reference: "urn:uuid:" + item.id }; }) }
+        ]
+      };
+      entries.unshift({ fullUrl: "urn:uuid:" + composition.id, resource: composition });
+      return { resourceType: "Bundle", type: "document", timestamp: new Date().toISOString(), entry: entries };
+    }
+
+    // This encrypts the IPS and encodes the embedded JWE as a SMART Health Link;
+    // students see a copyable encrypted shlink URI and QR code without uploading data.
+    async function createSmartHealthLink() {
+      var status = document.getElementById("shl-status");
+      status.textContent = "Encrypting your IPS…";
+      var jose = await import("https://cdn.jsdelivr.net/npm/jose@4.15.5/+esm");
+      var keyBytes = crypto.getRandomValues(new Uint8Array(32));
+      var key = jose.base64url.encode(keyBytes);
+      var encrypted = await new jose.CompactEncrypt(new TextEncoder().encode(JSON.stringify(buildIpsBundle())))
+        .setProtectedHeader({ alg: "dir", enc: "A256GCM", cty: "application/fhir+json" }).encrypt(keyBytes);
+      var payload = { embedded: encrypted, key: key, label: "International Patient Summary", v: 1 };
+      var bytes = new TextEncoder().encode(JSON.stringify(payload)), binary = "";
+      bytes.forEach(function (byte) { binary += String.fromCharCode(byte); });
+      var encoded = btoa(binary).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+      var link = "shlink:/" + encoded;
+      var box = document.getElementById("shl-link");
+      box.hidden = false; box.value = link;
+      var qr = document.getElementById("shl-qr");
+      qr.textContent = "";
+      new QRCode(qr, { text: link, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.L });
+      status.textContent = "Your encrypted SMART Health Link is ready. Share it only with someone you trust.";
+    }
+
     // This requests only the signed-in patient's Procedure resources and filters
     // the returned code fields for SNOMED-CT 443435007; students see the matching procedure or a not-recorded message.
     function searchHipProcedure(client, patientId) {
@@ -213,11 +278,7 @@
       return client.request(query).then(function (bundle) {
         return ((bundle && bundle.entry) || []).map(function (entry) {
           return entry && entry.resource;
-        }).filter(Boolean).filter(function (procedure) {
-          return (procedure.code && procedure.code.coding || []).some(function (coding) {
-            return coding.system === "http://snomed.info/sct" && coding.code === "443435007";
-          });
-        });
+        }).filter(Boolean);
       });
     }
 
