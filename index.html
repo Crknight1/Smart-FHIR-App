@@ -267,8 +267,16 @@
       box.hidden = false; box.value = link;
       var qr = document.getElementById("shl-qr");
       qr.textContent = "";
-      new QRCode(qr, { text: link, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.L });
-      status.textContent = "Your encrypted SMART Health Link is ready. Share it only with someone you trust.";
+      try {
+        if (typeof QRCode === "undefined") throw new Error("QR code library unavailable");
+        new QRCode(qr, { text: link, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.L });
+        status.textContent = "Your encrypted SMART Health Link is ready. Share it only with someone you trust.";
+      } catch (qrError) {
+        // Long embedded IPS links can exceed the QR library's capacity; keep the
+        // generated link available so students can copy it instead of seeing a failure.
+        qr.textContent = "This encrypted link is too long to fit in a QR code. Copy the link above to share it.";
+        status.textContent = "Your encrypted SMART Health Link is ready to copy. Share it only with someone you trust.";
+      }
     }
 
     // This requests only the signed-in patient's Procedure resources and filters
