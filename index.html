@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Patient record | SMART Patient App</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
   <style>
     :root { color-scheme: light; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #18212b; background: #f4f7f9; }
     body { margin: 0; padding: 1rem; line-height: 1.55; font-size: 1rem; }
@@ -224,27 +223,60 @@
       });
     }
 
-    // This builds an IPS document from the signed-in Patient and allowed results;
-    // students see only the requested Observation codes and matching Procedure in the link.
+    // This builds a compact IPS document from the signed-in Patient and requested
+    // result fields; students share the identity, coded values, and dates they see on screen.
     function buildIpsBundle() {
       var allowed = ["8302-2", "85354-9", "8480-6", "8462-4", "2085-9", "13457-7"];
       var observations = currentObservations.filter(function (item) {
         return observationCodes(item).some(function (code) { return allowed.indexOf(code) !== -1; });
+      }).map(function (item, index) {
+        var copy = {
+          resourceType: "Observation",
+          id: "result-" + index,
+          status: item.status || "final",
+          code: item.code,
+          subject: { reference: "Patient/" + currentPatient.id }
+        };
+        if (item.effectiveDateTime) copy.effectiveDateTime = item.effectiveDateTime;
+        else if (item.issued) copy.issued = item.issued;
+        if (item.valueQuantity) copy.valueQuantity = item.valueQuantity;
+        if (item.component) copy.component = item.component;
+        return copy;
       });
-      var resources = [currentPatient].concat(observations, currentProcedure);
-      resources.forEach(function (item) { if (!item.id) item.id = crypto.randomUUID(); });
-      var entries = resources.map(function (item) { return { fullUrl: "urn:uuid:" + item.id, resource: item }; });
+      var patient = {
+        resourceType: "Patient",
+        id: currentPatient.id,
+        name: currentPatient.name,
+        gender: currentPatient.gender,
+        birthDate: currentPatient.birthDate
+      };
+      var procedures = (currentProcedure || []).map(function (item, index) {
+        var copy = {
+          resourceType: "Procedure",
+          id: "procedure-" + index,
+          status: item.status || "completed",
+          code: item.code,
+          subject: { reference: "Patient/" + currentPatient.id }
+        };
+        if (item.performedDateTime) copy.performedDateTime = item.performedDateTime;
+        else if (item.performedPeriod) copy.performedPeriod = item.performedPeriod;
+        return copy;
+      });
+      var resources = [patient].concat(observations, procedures);
+      var entries = resources.map(function (item) {
+        return { fullUrl: "urn:uuid:" + item.resourceType + "-" + item.id, resource: item };
+      });
       var composition = {
-        resourceType: "Composition", id: crypto.randomUUID(), status: "final",
+        resourceType: "Composition", id: "ips-composition", status: "final",
         type: { coding: [{ system: "http://loinc.org", code: "60591-5", display: "Patient summary Document" }] },
-        subject: { reference: "urn:uuid:" + currentPatient.id }, date: new Date().toISOString(),
+        subject: { reference: "urn:uuid:Patient-" + patient.id }, date: new Date().toISOString(),
         title: "International Patient Summary", author: [{ display: "SMART Patient App" }],
         section: [
-          { title: "Results", code: { coding: [{ system: "http://loinc.org", code: "30954-2" }] }, entry: observations.map(function (item) { return { reference: "urn:uuid:" + item.id }; }) },
-          { title: "Procedures", entry: currentProcedure.map(function (item) { return { reference: "urn:uuid:" + item.id }; }) }
+          { title: "Results", code: { coding: [{ system: "http://loinc.org", code: "30954-2" }] }, entry: observations.map(function (item) { return { reference: "urn:uuid:Observation-" + item.id }; }) },
+          { title: "Procedures", entry: procedures.map(function (item) { return { reference: "urn:uuid:Procedure-" + item.id }; }) }
         ]
       };
-      entries.unshift({ fullUrl: "urn:uuid:" + composition.id, resource: composition });
+      entries.unshift({ fullUrl: "urn:uuid:Composition-ips-composition", resource: composition });
       return { resourceType: "Bundle", type: "document", timestamp: new Date().toISOString(), entry: entries };
     }
 
@@ -287,11 +319,10 @@
       qr.textContent = "";
       var canvas = document.createElement("canvas");
       qr.appendChild(canvas);
-      await new Promise(function (resolve, reject) {
-        QRCode.toCanvas(canvas, viewer, { width: 240, errorCorrectionLevel: "L", margin: 2 }, function (error) {
-          if (error) reject(error); else resolve();
-        });
-      });
+      var qrModule = await import("https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm");
+      var toCanvas = qrModule.toCanvas || (qrModule.default && qrModule.default.toCanvas);
+      if (!toCanvas) throw new Error("QR code support is unavailable. Copy the link above instead.");
+      await toCanvas(canvas, viewer, { width: 240, errorCorrectionLevel: "L", margin: 2 });
       status.textContent = "Your encrypted SMART Health Link is ready. Share it only with someone you trust.";
     }
 
