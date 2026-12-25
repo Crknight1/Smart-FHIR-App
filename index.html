@@ -6,58 +6,101 @@
   <title>Patient record | SMART Patient App</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <style>
-    :root { color-scheme: light; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #18212b; background: #f4f7f9; }
-    body { margin: 0; padding: 1rem; line-height: 1.55; font-size: 1rem; }
-    main { max-width: 48rem; margin: 1rem auto; }
-    header, section { background: #fff; border: 1px solid #c8d2dc; border-radius: .5rem; padding: 1.25rem; margin-bottom: 1rem; }
-    h1 { font-size: clamp(1.6rem, 5vw, 2rem); margin: 0; }
-    h2 { font-size: 1.2rem; margin: 0 0 .75rem; }
-    dl { margin: 0; display: grid; grid-template-columns: minmax(8rem, 1fr) 2fr; gap: .5rem 1rem; }
-    dt { font-weight: 650; } dd { margin: 0; }
+    :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #17212b; background: #edf1f4; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; padding: clamp(.75rem, 3vw, 2rem); line-height: 1.5; font-size: 1rem; }
+    main { max-width: 64rem; margin: 0 auto; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { font-size: 1.25rem; margin-bottom: 1rem; color: #344454; }
+    h2 { font-size: clamp(1.3rem, 3vw, 1.7rem); margin-bottom: 1rem; }
+    .card { background: #fff; border: 2px solid #344454; border-radius: 1.5rem; padding: clamp(1rem, 3vw, 1.75rem); margin-bottom: 1.25rem; }
+    #record { margin: 0; }
+    .patient-card h2 { font-size: clamp(1.7rem, 5vw, 2.5rem); text-align: center; margin-bottom: .75rem; }
+    .identity { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem 1.5rem; margin: 0; }
+    dt { font-weight: 650; } dd { margin: 0; overflow-wrap: anywhere; }
+    .identity dt { font-size: .85rem; color: #425466; }
     .results { margin: 0; }
-    .result { display: grid; grid-template-columns: minmax(8rem, 1fr) 2fr; gap: .5rem 1rem; padding: .85rem 0; border-top: 1px solid #d8e0e7; }
-    .result dt { font-weight: 650; } .result dd { margin: 0; }
-    .date { display: block; color: #3f4c59; font-size: .9rem; margin-top: .15rem; }
-    .status { margin: .5rem 0 0; } .error { color: #7a1c1c; }
-    button, textarea { font: inherit; } textarea { width: 100%; min-height: 5rem; margin-top: .5rem; } #shl-qr { margin-top: .75rem; } #shl-qr canvas { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
+    .result { display: grid; grid-template-columns: minmax(8rem, 1fr) 2fr; gap: .5rem 1rem; padding: .8rem 0; border-top: 1px solid #cbd5df; }
+    .result:first-child { border-top: 0; }
+    .date { display: block; color: #425466; font-size: .9rem; margin-top: .2rem; }
+    .status { margin: .5rem 0; } .error { color: #7a1c1c; }
+    .timeline-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .5rem; }
+    .timeline-scroll { overflow-x: auto; }
+    #timeline-chart svg { display: block; width: 100%; min-width: 38rem; height: auto; }
+    button, textarea, select { font: inherit; }
+    button, select { padding: .45rem .7rem; }
+    button { cursor: pointer; }
+    textarea { width: 100%; min-height: 5rem; margin-top: .5rem; }
+    #shl-qr { margin-top: .75rem; }
+    #shl-qr canvas { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
     a { color: #064f87; }
-    @media (max-width: 28rem) { dl, .result { grid-template-columns: 1fr; gap: .15rem; } dd { margin-bottom: .45rem; } }
+    @media (max-width: 36rem) {
+      .identity { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .result { grid-template-columns: 1fr; gap: .1rem; }
+      .card { border-radius: 1rem; }
+    }
   </style>
 </head>
 <body>
   <main>
-    <header>
-      <h1 id="page-title">Patient record</h1>
-    </header>
-    <section id="signed-out">
+    <h1 id="page-title">Patient record</h1>
+    <section id="signed-out" class="card">
       <p>Sign in as the patient to view your record.</p>
       <ul>
         <li><a href="./launch.html">Sign in</a></li>
         <li><a href="./health.html">Health check</a></li>
       </ul>
     </section>
-    <section id="record" hidden aria-labelledby="page-title">
-      <h2>Patient</h2>
-      <dl>
-        <dt>Name</dt><dd id="patient-name">Not recorded</dd>
-        <dt>Gender</dt><dd id="patient-gender">Not recorded</dd>
-        <dt>Birth date</dt><dd id="patient-birth-date">Not recorded</dd>
-        <dt>Age</dt><dd id="patient-age">Not recorded</dd>
-      </dl>
-      <h2 style="margin-top:1.5rem">Recent results</h2>
-      <p id="loading" class="status" role="status">Loading your patient record and recent results…</p>
-      <p id="empty" class="status" hidden>The sandbox patient has no matching observations.</p>
-      <p id="error" class="status error" role="alert" hidden></p>
-      <dl id="results" class="results" aria-label="Recent results" hidden>
-        <div class="result"><dt>Height</dt><dd id="height">Not recorded</dd></div>
-        <div class="result"><dt>Blood pressure</dt><dd id="blood-pressure">Not recorded</dd></div>
-        <div class="result"><dt>HDL</dt><dd id="hdl">Not recorded</dd></div>
-        <div class="result"><dt>LDL</dt><dd id="ldl">Not recorded</dd></div>
-      </dl>
-      <section aria-labelledby="procedures-heading" style="margin-top:1.5rem"><h2 id="procedures-heading">Procedure</h2><p id="hip-procedure">Loading procedure…</p></section>
-      <section aria-labelledby="share-heading" style="margin-top:1.5rem"><h2 id="share-heading">Share your IPS</h2><p>Create an encrypted SMART Health Link containing this patient record, the requested results, and matching procedure.</p><button id="create-shl" type="button">Create SMART Health Link</button><p id="shl-status" class="status" role="status"></p><textarea id="shl-link" aria-label="SMART Health Link" hidden readonly></textarea><div id="shl-qr" aria-label="QR code for SMART Health Link"></div></section>
+    <div id="record" hidden>
+      <header class="card patient-card" aria-label="Patient identity">
+        <h2 id="patient-name">Not recorded</h2>
+        <dl class="identity">
+          <div><dt>MRN</dt><dd id="patient-mrn">Not recorded</dd></div>
+          <div><dt>Birth date</dt><dd id="patient-birth-date">Not recorded</dd></div>
+          <div><dt>Age</dt><dd id="patient-age">Not recorded</dd></div>
+          <div><dt>Gender</dt><dd id="patient-gender">Not recorded</dd></div>
+          <div><dt>Record status</dt><dd id="patient-status">Not recorded</dd></div>
+        </dl>
+      </header>
+      <section class="card" aria-labelledby="summary-heading">
+        <h2 id="summary-heading">Patient summary</h2>
+        <p id="loading" class="status" role="status">Loading recent results…</p>
+        <p id="empty" class="status" hidden>The sandbox patient has no matching observations.</p>
+        <p id="error" class="status error" role="alert" hidden></p>
+        <dl id="results" class="results" aria-label="Patient summary" hidden>
+          <div class="result"><dt>Height</dt><dd id="height">Not recorded</dd></div>
+          <div class="result"><dt>Blood pressure</dt><dd id="blood-pressure">Not recorded</dd></div>
+          <div class="result"><dt>HDL</dt><dd id="hdl">Not recorded</dd></div>
+          <div class="result"><dt>LDL</dt><dd id="ldl">Not recorded</dd></div>
+          <div class="result"><dt>Procedure</dt><dd id="hip-procedure">Loading procedure…</dd></div>
+        </dl>
+      </section>
+      <section class="card" aria-labelledby="timeline-heading">
+        <div class="timeline-header">
+          <h2 id="timeline-heading">Visual timeline</h2>
+          <label for="timeline-filter">Show
+            <select id="timeline-filter">
+              <option value="all">All results</option>
+              <option value="Observation">Observations</option>
+              <option value="Procedure">Procedures</option>
+            </select>
+          </label>
+        </div>
+        <p>Dates are based on the results and procedures in the summary.</p>
+        <p id="timeline-empty" class="status">No dated items to display yet.</p>
+        <div class="timeline-scroll" id="timeline-chart" hidden></div>
+      </section>
+      <section class="card" aria-labelledby="share-heading">
+        <h2 id="share-heading">Share your IPS</h2>
+        <p>Create an encrypted SMART Health Link containing this patient record, the requested results, and matching procedure.</p>
+        <button id="create-shl" type="button">Create SMART Health Link</button>
+        <p id="shl-status" class="status" role="status"></p>
+        <textarea id="shl-link" aria-label="SMART Health Link" hidden readonly></textarea>
+        <div id="shl-qr" aria-label="QR code for SMART Health Link"></div>
+      </section>
       <p><a href="./" id="sign-out">Sign out</a></p>
-    </section>
+    </div>
   </main>
   <script>
     var params = new URLSearchParams(location.search);
@@ -78,6 +121,8 @@
           currentProcedure = rows[1].filter(isRightHipReplacement);
           showObservations(currentObservations);
           showHipProcedure(currentProcedure);
+          orderSummary();
+          renderTimeline();
         }).catch(function () {
           document.getElementById("loading").hidden = true;
           document.getElementById("results").hidden = false;
@@ -88,6 +133,7 @@
       if (cameBackFromAuth) showError("We couldn't load your patient record. Please sign in again.");
     });
 
+    document.getElementById("timeline-filter").addEventListener("change", renderTimeline);
     document.getElementById("create-shl").addEventListener("click", function () {
       createSmartHealthLink().catch(function (error) { document.getElementById("shl-status").textContent = "Could not create the health link. " + (error.message || String(error)); });
     });
@@ -115,6 +161,12 @@
     // identity details even when optional name parts or dates are absent.
     function showPatient(patient) {
       document.getElementById("patient-name").textContent = formatName(patient);
+      var identifiers = Array.isArray(patient.identifier) ? patient.identifier : [];
+      var mrn = identifiers.filter(function (id) {
+        return (id.type && id.type.coding || []).some(function (code) { return code.code === "MR"; });
+      })[0];
+      document.getElementById("patient-mrn").textContent = mrn && mrn.value || "Not recorded";
+      document.getElementById("patient-status").textContent = typeof patient.active === "boolean" ? (patient.active ? "Active" : "Inactive") : "Not recorded";
       document.getElementById("patient-gender").textContent = patient.gender || "Not recorded";
       document.getElementById("patient-birth-date").textContent = patient.birthDate || "Not recorded";
       document.getElementById("patient-age").textContent = formatAge(patient.birthDate);
@@ -202,7 +254,8 @@
       if (date) {
         var dateNode = document.createElement("span");
         dateNode.className = "date";
-        dateNode.textContent = "Result date: " + date;
+        node.dataset.date = date;
+        dateNode.textContent = formatResultDate(date);
         node.appendChild(dateNode);
       }
     }
@@ -363,7 +416,92 @@
       })[0];
       node.textContent = (item.code && item.code.text) || (coding && coding.display) || "Total replacement of right hip joint";
       var date = item.performedDateTime || (item.performedPeriod && item.performedPeriod.start);
-      if (date) node.textContent += " · Date: " + date;
+      if (date) {
+        node.dataset.date = date;
+        var dateNode = document.createElement("span");
+        dateNode.className = "date";
+        dateNode.textContent = formatResultDate(date);
+        node.appendChild(dateNode);
+      }
+    }
+
+    // This formats the dates returned by Observation and Procedure; students see
+    // a readable calendar date in the summary and timeline.
+    function formatResultDate(value) {
+      var date = new Date(value);
+      return isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("en", {
+        year: "numeric", month: "short", day: "numeric", timeZone: "UTC"
+      }).format(date);
+    }
+
+    // This sorts the displayed summary using each result's recorded date;
+    // students see the newest items first and undated items last.
+    function orderSummary() {
+      var list = document.getElementById("results");
+      Array.from(list.children).sort(function (a, b) {
+        return dateValue(b.querySelector("dd").dataset.date) - dateValue(a.querySelector("dd").dataset.date);
+      }).forEach(function (row) { list.appendChild(row); });
+    }
+
+    // This draws dated summary items in Observation and Procedure lanes.
+    // The filter changes the visible lanes; students can also read dates in the summary.
+    function renderTimeline() {
+      var labels = [
+        ["height", "Height", "Observation"], ["blood-pressure", "Blood pressure", "Observation"],
+        ["hdl", "HDL", "Observation"], ["ldl", "LDL", "Observation"],
+        ["hip-procedure", "Procedure", "Procedure"]
+      ];
+      var filter = document.getElementById("timeline-filter").value;
+      var events = labels.map(function (label) {
+        var date = document.getElementById(label[0]).dataset.date;
+        return { label: label[1], type: label[2], time: dateValue(date), date: date };
+      }).filter(function (item) { return item.time && (filter === "all" || filter === item.type); });
+      var chart = document.getElementById("timeline-chart");
+      var empty = document.getElementById("timeline-empty");
+      chart.textContent = "";
+      chart.hidden = !events.length;
+      empty.hidden = !!events.length;
+      empty.textContent = "No dated items to display for this selection.";
+      if (!events.length) return;
+      var ns = "http://www.w3.org/2000/svg";
+      var svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", "0 0 900 260");
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", "Timeline of dated observations and procedures");
+      function add(tag, attrs, text) {
+        var el = document.createElementNS(ns, tag);
+        Object.keys(attrs).forEach(function (key) { el.setAttribute(key, attrs[key]); });
+        if (text) el.textContent = text;
+        svg.appendChild(el);
+        return el;
+      }
+      var times = events.map(function (item) { return item.time; });
+      var min = Math.min.apply(null, times), max = Math.max.apply(null, times);
+      var padding = Math.max((max - min) * .08, 30 * 86400000);
+      min -= padding; max += padding;
+      function x(time) { return 145 + (time - min) / (max - min) * 705; }
+      add("line", { x1: 145, y1: 32, x2: 850, y2: 32, stroke: "#526577", "stroke-width": 2 });
+      for (var i = 0; i <= 4; i += 1) {
+        var tick = min + (max - min) * i / 4, tx = x(tick);
+        add("line", { x1: tx, y1: 27, x2: tx, y2: 235, stroke: "#d5dee6" });
+        add("text", { x: tx, y: 20, "text-anchor": "middle", "font-size": 14, fill: "#344454" },
+          new Intl.DateTimeFormat("en", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(tick)));
+      }
+      add("text", { x: 8, y: 84, "font-size": 16, fill: "#17212b" }, "Observation");
+      add("text", { x: 8, y: 218, "font-size": 16, fill: "#17212b" }, "Procedure");
+      add("line", { x1: 145, y1: 180, x2: 850, y2: 180, stroke: "#9aabbc" });
+      var obsIndex = 0;
+      events.forEach(function (item) {
+        var px = x(item.time);
+        var py = item.type === "Observation" ? 60 + (obsIndex++ % 4) * 30 : 215;
+        var circle = add("circle", { cx: px, cy: py, r: 8, fill: item.type === "Observation" ? "#a9cde8" : "#b9d894", stroke: "#344454", "stroke-width": 1.5 });
+        var title = document.createElementNS(ns, "title");
+        title.textContent = item.label + ": " + formatResultDate(item.date);
+        circle.appendChild(title);
+        var right = px > 715;
+        add("text", { x: px + (right ? -13 : 13), y: py + 5, "text-anchor": right ? "end" : "start", "font-size": 15, fill: "#17212b" }, item.label);
+      });
+      chart.appendChild(svg);
     }
 
     // This safely reads the Patient.name list and its text/given/family fields;
