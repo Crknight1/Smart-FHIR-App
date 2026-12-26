@@ -72,8 +72,9 @@
       <section class="card" aria-labelledby="summary-heading">
         <h2 id="summary-heading">Recent History</h2>
         <p id="loading" class="status" role="status">Loading recent results…</p>
-        <p id="empty" class="status" hidden>No matching results or procedures are recorded.</p>
+        <p id="empty" class="status" hidden>No matching history is recorded.</p>
         <p id="error" class="status error" role="alert" hidden></p>
+        <p id="condition-error" class="status error" role="alert" hidden></p>
         <dl id="results" class="results" aria-label="Recent History" hidden>
           <div class="result" hidden><dt>Height</dt><dd id="height">Not recorded</dd></div>
           <div class="result" hidden><dt>Blood pressure</dt><dd id="blood-pressure">Not recorded</dd></div>
@@ -90,6 +91,7 @@
               <option value="all">All results</option>
               <option value="Observation">Observations</option>
               <option value="Procedure">Procedures</option>
+              <option value="Condition">Conditions</option>
             </select>
           </label>
         </div>
@@ -120,7 +122,7 @@
   <script>
     var params = new URLSearchParams(location.search);
     var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
-    var currentPatient = null, currentObservations = [], currentProcedure = [];
+    var currentPatient = null, currentObservations = [], currentProcedure = [], currentConditions = [];
 
     // This waits for the existing SMART authorization, reads the signed-in Patient,
     // then requests only that patient's matching observations; students see identity
@@ -131,11 +133,22 @@
         showPatient(patient);
         document.getElementById("signed-out").hidden = true;
         document.getElementById("record").hidden = false;
-        return Promise.all([searchObservations(client, client.patient.id), searchHipProcedure(client, client.patient.id)]).then(function (rows) {
+        return Promise.all([
+          searchObservations(client, client.patient.id),
+          searchHipProcedure(client, client.patient.id),
+          searchConditions(client, client.patient.id).catch(function () {
+            var error = document.getElementById("condition-error");
+            error.hidden = false;
+            error.textContent = "We couldn't load conditions. Please try again.";
+            return [];
+          })
+        ]).then(function (rows) {
           currentObservations = rows[0];
           currentProcedure = rows[1].filter(isRightHipReplacement);
+          currentConditions = rows[2];
           showObservations(currentObservations);
           showHipProcedure(currentProcedure);
+          showConditions(currentConditions);
           orderSummary();
           renderTimeline();
         }).catch(function () {
@@ -179,6 +192,56 @@
         return ((bundle && bundle.entry) || []).map(function (entry) {
           return entry && entry.resource;
         }).filter(Boolean);
+      });
+    }
+
+    // This searches Condition for the authorized patient and follows result pages.
+    // The summary shows each recorded condition returned by the server.
+    function searchConditions(client, patientId) {
+      var records = [];
+      function readPage(url) {
+        return client.request(url).then(function (bundle) {
+          (bundle.entry || []).forEach(function (entry) {
+            if (entry.resource && entry.resource.resourceType === "Condition") records.push(entry.resource);
+          });
+          var next = (bundle.link || []).filter(function (link) { return link.relation === "next"; })[0];
+          return next && next.url ? readPage(next.url) : records;
+        });
+      }
+      return readPage("Condition?patient=" + encodeURIComponent(patientId) + "&_count=100");
+    }
+
+    // This reads the condition code and onset or recorded date for the history
+    // and timeline. A missing date leaves the condition visible in history only.
+    function conditionDate(item) {
+      return item.onsetDateTime || (item.onsetPeriod && item.onsetPeriod.start) || item.recordedDate || "";
+    }
+
+    // This reads the condition's code and clinical status. Students see a name,
+    // status when available, and the recorded date in Recent History.
+    function showConditions(conditions) {
+      var list = document.getElementById("results");
+      conditions.forEach(function (item) {
+        var row = document.createElement("div");
+        row.className = "result";
+        var label = document.createElement("dt");
+        label.textContent = "Condition";
+        var value = document.createElement("dd");
+        var coding = (item.code && item.code.coding || [])[0];
+        value.textContent = (item.code && item.code.text) || (coding && (coding.display || coding.code)) || "Condition name not recorded";
+        var status = item.clinicalStatus && item.clinicalStatus.coding && item.clinicalStatus.coding[0];
+        if (status && status.code) value.appendChild(document.createTextNode(" · " + status.code));
+        var date = conditionDate(item);
+        if (date) {
+          value.dataset.date = date;
+          var dateNode = document.createElement("span");
+          dateNode.className = "date";
+          dateNode.textContent = formatResultDate(date);
+          value.appendChild(dateNode);
+        }
+        row.appendChild(label);
+        row.appendChild(value);
+        list.appendChild(row);
       });
     }
 
@@ -345,7 +408,15 @@
         else if (item.performedPeriod) copy.performedPeriod = item.performedPeriod;
         return copy;
       });
-      var resources = [patient].concat(observations, procedures);
+      var conditions = currentConditions.map(function (item, index) {
+        var copy = { resourceType: "Condition", id: "condition-" + index, code: item.code,
+          subject: { reference: "Patient/" + currentPatient.id } };
+        ["clinicalStatus", "verificationStatus", "onsetDateTime", "onsetPeriod", "recordedDate"].forEach(function (field) {
+          if (item[field]) copy[field] = item[field];
+        });
+        return copy;
+      });
+      var resources = [patient].concat(observations, procedures, conditions);
       var entries = resources.map(function (item) {
         return { fullUrl: "urn:uuid:" + item.resourceType + "-" + item.id, resource: item };
       });
@@ -356,7 +427,8 @@
         title: "International Patient Summary", author: [{ display: "SMART Patient App" }],
         section: [
           { title: "Results", code: { coding: [{ system: "http://loinc.org", code: "30954-2" }] }, entry: observations.map(function (item) { return { reference: "urn:uuid:Observation-" + item.id }; }) },
-          { title: "Procedures", entry: procedures.map(function (item) { return { reference: "urn:uuid:Procedure-" + item.id }; }) }
+          { title: "Procedures", entry: procedures.map(function (item) { return { reference: "urn:uuid:Procedure-" + item.id }; }) },
+          { title: "Problems", code: { coding: [{ system: "http://loinc.org", code: "11450-4" }] }, entry: conditions.map(function (item) { return { reference: "urn:uuid:Condition-" + item.id }; }) }
         ]
       };
       entries.unshift({ fullUrl: "urn:uuid:Composition-ips-composition", resource: composition });
@@ -515,6 +587,14 @@
           if (date) events.push({ label: "Right hip replacement", type: "Procedure", date: date });
         });
       }
+      if (filter !== "Observation" && filter !== "Procedure") {
+        currentConditions.forEach(function (item) {
+          var coding = (item.code && item.code.coding || [])[0];
+          var label = (item.code && item.code.text) || (coding && (coding.display || coding.code)) || "Condition";
+          var date = conditionDate(item);
+          if (date) events.push({ label: label, type: "Condition", date: date });
+        });
+      }
       events = events.map(function (item) {
         item.time = Date.parse(item.date);
         return item;
@@ -544,7 +624,7 @@
         svg.appendChild(el);
         return el;
       }
-      var types = filter === "all" ? ["Observation", "Procedure"] : [filter];
+      var types = filter === "all" ? ["Observation", "Procedure", "Condition"] : [filter];
       var lanes = [];
       var y = 58;
       types.forEach(function (type) {
@@ -585,7 +665,7 @@
         add("text", { x: 8, y: lane.top + 5, "font-size": 16, fill: "#17212b" }, lane.type);
         lane.items.forEach(function (item) {
           var circle = add("circle", { cx: item.px, cy: item.py, r: 8,
-            fill: item.type === "Observation" ? "#a9cde8" : "#b9d894", stroke: "#344454", "stroke-width": 1.5 });
+            fill: item.type === "Observation" ? "#a9cde8" : item.type === "Condition" ? "#e7c0d7" : "#b9d894", stroke: "#344454", "stroke-width": 1.5 });
           var title = document.createElementNS(ns, "title");
           title.textContent = item.label + ": " + new Date(item.time).toLocaleString();
           circle.appendChild(title);
