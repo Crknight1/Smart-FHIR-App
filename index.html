@@ -98,7 +98,7 @@
             </select>
           </label>
         </div>
-        <p>Date and time filters use your local time.</p>
+        <p>Date and time filters use your local time. Bars show ongoing disorders through today.</p>
         <div class="timeline-controls">
           <label for="timeline-start">From
             <input id="timeline-start" type="datetime-local">
@@ -527,12 +527,28 @@
       var conditions = currentConditions.map(function (item, index) {
         var copy = { resourceType: "Condition", id: "condition-" + index, code: item.code,
           subject: { reference: "Patient/" + currentPatient.id } };
-        ["clinicalStatus", "verificationStatus", "onsetDateTime", "onsetPeriod", "recordedDate"].forEach(function (field) {
+        ["clinicalStatus", "verificationStatus", "onsetDateTime", "onsetPeriod", "abatementDateTime", "abatementPeriod", "abatementAge", "abatementRange", "abatementString", "recordedDate"].forEach(function (field) {
           if (item[field]) copy[field] = item[field];
         });
         return copy;
       });
-      var resources = [patient].concat(observations, procedures, conditions);
+      var immunizations = currentImmunizations.map(function (item, index) {
+        var copy = { resourceType: "Immunization", id: "immunization-" + index, status: item.status,
+          vaccineCode: item.vaccineCode, patient: { reference: "Patient/" + currentPatient.id } };
+        if (item.occurrenceDateTime) copy.occurrenceDateTime = item.occurrenceDateTime;
+        else if (item.occurrenceString) copy.occurrenceString = item.occurrenceString;
+        return copy;
+      });
+      var allergies = currentAllergies.map(function (item, index) {
+        var copy = { resourceType: "AllergyIntolerance", id: "allergy-" + index,
+          patient: { reference: "Patient/" + currentPatient.id } };
+        ["code", "clinicalStatus", "verificationStatus", "type", "category", "criticality",
+          "onsetDateTime", "onsetPeriod", "recordedDate", "reaction"].forEach(function (field) {
+          if (item[field]) copy[field] = item[field];
+        });
+        return copy;
+      });
+      var resources = [patient].concat(observations, procedures, conditions, immunizations, allergies);
       var entries = resources.map(function (item) {
         return { fullUrl: "urn:uuid:" + item.resourceType + "-" + item.id, resource: item };
       });
@@ -544,7 +560,9 @@
         section: [
           { title: "Results", code: { coding: [{ system: "http://loinc.org", code: "30954-2" }] }, entry: observations.map(function (item) { return { reference: "urn:uuid:Observation-" + item.id }; }) },
           { title: "Procedures", entry: procedures.map(function (item) { return { reference: "urn:uuid:Procedure-" + item.id }; }) },
-          { title: "Problems", code: { coding: [{ system: "http://loinc.org", code: "11450-4" }] }, entry: conditions.map(function (item) { return { reference: "urn:uuid:Condition-" + item.id }; }) }
+          { title: "Problems", code: { coding: [{ system: "http://loinc.org", code: "11450-4" }] }, entry: conditions.map(function (item) { return { reference: "urn:uuid:Condition-" + item.id }; }) },
+          { title: "Immunizations", code: { coding: [{ system: "http://loinc.org", code: "11369-6" }] }, entry: immunizations.map(function (item) { return { reference: "urn:uuid:Immunization-" + item.id }; }) },
+          { title: "Allergies and intolerances", code: { coding: [{ system: "http://loinc.org", code: "48765-2" }] }, entry: allergies.map(function (item) { return { reference: "urn:uuid:AllergyIntolerance-" + item.id }; }) }
         ]
       };
       entries.unshift({ fullUrl: "urn:uuid:Composition-ips-composition", resource: composition });
@@ -593,8 +611,13 @@
       var qrModule = await import("https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm");
       var toCanvas = qrModule.toCanvas || (qrModule.default && qrModule.default.toCanvas);
       if (!toCanvas) throw new Error("QR code support is unavailable. Copy the link above instead.");
-      await toCanvas(canvas, viewer, { width: 480, errorCorrectionLevel: "L", margin: 4 });
-      status.textContent = "Your encrypted SMART Health Link is ready. Share it only with someone you trust.";
+      try {
+        await toCanvas(canvas, viewer, { width: 480, errorCorrectionLevel: "L", margin: 4 });
+        status.textContent = "Your encrypted SMART Health Link is ready. Share it only with someone you trust.";
+      } catch (error) {
+        qr.textContent = "This link could not be rendered as a QR code. Copy the link above to share it.";
+        status.textContent = "Your encrypted SMART Health Link is ready to copy. Share it only with someone you trust.";
+      }
     }
 
     // This encodes text or bytes as base64url for JWE and SMART Health Link fields;
@@ -681,13 +704,12 @@
         empty.textContent = "The end date and time must be later than the start.";
         return;
       }
-
+      var events = [];
       var codeLabels = {
         "8302-2": "Height", "85354-9": "Blood pressure",
         "8480-6": "Systolic pressure", "8462-4": "Diastolic pressure",
         "2085-9": "HDL", "13457-7": "LDL"
       };
-      var events = [];
       if (filter === "all" || filter === "Observation") {
         currentObservations.forEach(function (item) {
           var coding = (item.code && item.code.coding || []).filter(function (c) {
@@ -708,14 +730,25 @@
           var coding = (item.code && item.code.coding || [])[0];
           var label = (item.code && item.code.text) || (coding && (coding.display || coding.code)) || "Condition";
           var date = conditionDate(item);
-          if (date) events.push({ label: label, type: "Condition", date: date });
+          if (date) events.push({ label: label, type: "Condition", date: date, ongoing: ongoingDisorder(item) });
         });
       }
+      if (filter === "all" || filter === "Immunization" || filter === "AllergyIntolerance") {
+        [["Immunization", currentImmunizations], ["AllergyIntolerance", currentAllergies]].forEach(function (group) {
+          if (filter !== "all" && filter !== group[0]) return;
+          group[1].forEach(function (item) {
+            var date = additionalDate(item, group[0]);
+            if (date) events.push({ label: additionalLabel(item, group[0]), type: group[0], date: date });
+          });
+        });
+      }
+      var now = Date.now();
       events = events.map(function (item) {
         item.time = Date.parse(item.date);
+        item.until = item.ongoing && item.time <= now ? now : item.time;
         return item;
       }).filter(function (item) {
-        return Number.isFinite(item.time) && (start === null || item.time >= start) &&
+        return Number.isFinite(item.time) && (start === null || item.until >= start) &&
           (end === null || item.time <= end);
       }).sort(function (a, b) { return a.time - b.time; });
       if (!events.length) {
@@ -723,8 +756,8 @@
         return;
       }
 
-      var times = events.map(function (item) { return item.time; });
-      var first = Math.min.apply(null, times), last = Math.max.apply(null, times);
+      var first = Math.min.apply(null, events.map(function (item) { return item.time; }));
+      var last = Math.max.apply(null, events.map(function (item) { return item.until; }));
       var padding = Math.max((last - first) * .08, 60000);
       var min = start === null ? first - padding : start;
       var max = end === null ? last + padding : end;
@@ -740,33 +773,36 @@
         svg.appendChild(el);
         return el;
       }
-      var types = filter === "all" ? ["Observation", "Procedure", "Condition"] : [filter];
-      var lanes = [];
-      var y = 58;
+      var names = { Observation: "Observation", Procedure: "Procedure", Condition: "Condition",
+        Immunization: "Immunization", AllergyIntolerance: "Allergy" };
+      var colors = { Observation: "#a9cde8", Procedure: "#b9d894", Condition: "#e7c0d7",
+        Immunization: "#f5d58a", AllergyIntolerance: "#efb5a5" };
+      var types = filter === "all" ? Object.keys(names) : [filter];
+      var lanes = [], y = 65;
       types.forEach(function (type) {
         var items = events.filter(function (item) { return item.type === type; });
         if (!items.length) return;
         var tracks = [];
         items.forEach(function (item) {
-          var px = x(item.time);
-          var labelWidth = item.label.length * 8 + 14;
-          var right = px + labelWidth > 885;
-          var leftEdge = right ? px - labelWidth : px - 9;
-          var rightEdge = right ? px + 9 : px + labelWidth;
+          item.px = x(Math.max(min, item.time));
+          item.endX = x(Math.min(max, item.until));
+          item.shortLabel = item.label.length > 38 ? item.label.slice(0, 35) + "…" : item.label;
+          var labelWidth = item.shortLabel.length * 8 + 14;
+          item.right = item.endX + labelWidth > 885;
+          var leftEdge = item.right ? item.px - labelWidth : item.px - 9;
+          var rightEdge = item.right ? item.endX + 9 : item.endX + labelWidth;
           var track = tracks.findIndex(function (edge) { return leftEdge > edge + 8; });
           if (track < 0) { track = tracks.length; tracks.push(0); }
           tracks[track] = rightEdge;
-          item.px = px;
-          item.py = y + track * 30;
-          item.right = right;
+          item.py = y + track * 34;
         });
         lanes.push({ type: type, top: y, items: items });
-        y += Math.max(1, tracks.length) * 30 + 20;
+        y += Math.max(1, tracks.length) * 34 + 20;
       });
       var height = y + 10;
       svg.setAttribute("viewBox", "0 0 900 " + height);
       svg.setAttribute("role", "img");
-      svg.setAttribute("aria-label", "Timeline within the selected date and time range");
+      svg.setAttribute("aria-label", "Timeline of selected records. Bars show ongoing disorders.");
       add("line", { x1: 155, y1: 32, x2: 835, y2: 32, stroke: "#526577", "stroke-width": 2 });
       var tickFormat = new Intl.DateTimeFormat("en", max - min < 86400000
         ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
@@ -778,15 +814,22 @@
           tickFormat.format(new Date(tick)));
       }
       lanes.forEach(function (lane) {
-        add("text", { x: 8, y: lane.top + 5, "font-size": 16, fill: "#17212b" }, lane.type);
+        add("text", { x: 8, y: lane.top + 5, "font-size": 16, fill: "#17212b" }, names[lane.type]);
         lane.items.forEach(function (item) {
-          var circle = add("circle", { cx: item.px, cy: item.py, r: 8,
-            fill: item.type === "Observation" ? "#a9cde8" : item.type === "Condition" ? "#e7c0d7" : "#b9d894", stroke: "#344454", "stroke-width": 1.5 });
+          var mark;
+          if (item.ongoing && item.endX > item.px) {
+            mark = add("rect", { x: item.px, y: item.py - 7, width: item.endX - item.px,
+              height: 14, rx: 4, fill: colors[item.type], stroke: "#344454" });
+          } else {
+            mark = add("circle", { cx: item.px, cy: item.py, r: 8, fill: colors[item.type],
+              stroke: "#344454", "stroke-width": 1.5 });
+          }
           var title = document.createElementNS(ns, "title");
-          title.textContent = item.label + ": " + new Date(item.time).toLocaleString();
-          circle.appendChild(title);
-          add("text", { x: item.px + (item.right ? -13 : 13), y: item.py + 5,
-            "text-anchor": item.right ? "end" : "start", "font-size": 15, fill: "#17212b" }, item.label);
+          title.textContent = item.label + " · " + new Date(item.time).toLocaleString() +
+            (item.ongoing ? " · Ongoing through today" : "");
+          mark.appendChild(title);
+          add("text", { x: item.right ? item.px - 13 : item.endX + 13, y: item.py + 5,
+            "text-anchor": item.right ? "end" : "start", "font-size": 15, fill: "#17212b" }, item.shortLabel);
         });
       });
       chart.appendChild(svg);
