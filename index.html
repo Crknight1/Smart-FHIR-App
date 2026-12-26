@@ -572,7 +572,7 @@
         "2085-9": "HDL", "13457-7": "LDL"
       };
       var events = [];
-      if (filter !== "Procedure") {
+      if (filter === "all" || filter === "Observation") {
         currentObservations.forEach(function (item) {
           var coding = (item.code && item.code.coding || []).filter(function (c) {
             return c.system === "http://loinc.org" && codeLabels[c.code];
@@ -581,13 +581,13 @@
           if (coding && date) events.push({ label: codeLabels[coding.code], type: "Observation", date: date });
         });
       }
-      if (filter !== "Observation") {
+      if (filter === "all" || filter === "Procedure") {
         currentProcedure.forEach(function (item) {
           var date = item.performedDateTime || (item.performedPeriod && item.performedPeriod.start);
           if (date) events.push({ label: "Right hip replacement", type: "Procedure", date: date });
         });
       }
-      if (filter !== "Observation" && filter !== "Procedure") {
+      if (filter === "all" || filter === "Condition") {
         currentConditions.forEach(function (item) {
           var coding = (item.code && item.code.coding || [])[0];
           var label = (item.code && item.code.text) || (coding && (coding.display || coding.code)) || "Condition";
