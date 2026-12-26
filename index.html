@@ -17,7 +17,7 @@
     .card { background: #fff; border: 2px solid #344454; border-radius: 1.5rem; padding: clamp(1rem, 3vw, 1.75rem); margin-bottom: 1.25rem; }
     #record { margin: 0; }
     .patient-card h2 { font-size: clamp(1.7rem, 5vw, 2.5rem); text-align: center; margin-bottom: .75rem; }
-    .identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "mrn birth" "gender age"; gap: .85rem 1.5rem; max-width: 35rem; margin: 0 auto; }
+    .identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "mrn birth" "gender age"; gap: 1rem 3rem; width: 100%; margin: 0; padding: .5rem clamp(0rem, 3vw, 2.5rem); }
     .identity .mrn { grid-area: mrn; } .identity .birth { grid-area: birth; }
     .identity .gender { grid-area: gender; } .identity .age { grid-area: age; }
     .identity > div { min-width: 0; }
@@ -70,11 +70,11 @@
         </dl>
       </header>
       <section class="card" aria-labelledby="summary-heading">
-        <h2 id="summary-heading">Patient summary</h2>
+        <h2 id="summary-heading">Recent History</h2>
         <p id="loading" class="status" role="status">Loading recent results…</p>
         <p id="empty" class="status" hidden>No matching results or procedures are recorded.</p>
         <p id="error" class="status error" role="alert" hidden></p>
-        <dl id="results" class="results" aria-label="Patient summary" hidden>
+        <dl id="results" class="results" aria-label="Recent History" hidden>
           <div class="result" hidden><dt>Height</dt><dd id="height">Not recorded</dd></div>
           <div class="result" hidden><dt>Blood pressure</dt><dd id="blood-pressure">Not recorded</dd></div>
           <div class="result" hidden><dt>HDL</dt><dd id="hdl">Not recorded</dd></div>
