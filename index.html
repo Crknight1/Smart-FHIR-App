@@ -281,6 +281,26 @@
 
     // This reads the condition's code and clinical status. Students see a name,
     // status when available, and the recorded date in Recent History.
+    // This keeps the newest record for each coded concept in Recent History.
+    // The timeline and IPS continue to use the full loaded lists.
+    function latestHistory(items, conceptOf, dateOf) {
+      var newest = new Map();
+      var unnamed = [];
+      items.forEach(function (item) {
+        var concept = conceptOf(item) || {};
+        var codings = (concept.coding || []).filter(function (coding) { return coding && coding.code; });
+        var preferred = codings.filter(function (coding) {
+          return coding.system === "http://snomed.info/sct" || coding.system === "http://hl7.org/fhir/sid/cvx";
+        })[0] || codings[0];
+        var key = preferred ? (preferred.system || "") + "|" + preferred.code :
+          (concept.text ? "text|" + concept.text.trim().toLowerCase() : "");
+        if (!key) { unnamed.push(item); return; }
+        var previous = newest.get(key);
+        if (!previous || dateValue(dateOf(item)) > dateValue(dateOf(previous))) newest.set(key, item);
+      });
+      return Array.from(newest.values()).concat(unnamed);
+    }
+
     function showConditions(conditions) {
       var list = document.getElementById("results");
       latestHistory(conditions, function (item) { return item.code; }, function (item) {
