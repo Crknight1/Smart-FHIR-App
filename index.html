@@ -17,7 +17,11 @@
     .card { background: #fff; border: 2px solid #344454; border-radius: 1.5rem; padding: clamp(1rem, 3vw, 1.75rem); margin-bottom: 1.25rem; }
     #record { margin: 0; }
     .patient-card h2 { font-size: clamp(1.7rem, 5vw, 2.5rem); text-align: center; margin-bottom: .75rem; }
-    .identity { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem 1.5rem; margin: 0; }
+    .identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "mrn birth" "gender age"; gap: .85rem 1.5rem; max-width: 35rem; margin: 0 auto; }
+    .identity .mrn { grid-area: mrn; } .identity .birth { grid-area: birth; }
+    .identity .gender { grid-area: gender; } .identity .age { grid-area: age; }
+    .identity > div { min-width: 0; }
+    .identity dd { font-size: 1.1rem; }
     dt { font-weight: 650; } dd { margin: 0; overflow-wrap: anywhere; }
     .identity dt { font-size: .85rem; color: #425466; }
     .results { margin: 0; }
@@ -59,24 +63,23 @@
       <header class="card patient-card" aria-label="Patient identity">
         <h2 id="patient-name">Not recorded</h2>
         <dl class="identity">
-          <div><dt>MRN</dt><dd id="patient-mrn">Not recorded</dd></div>
-          <div><dt>Birth date</dt><dd id="patient-birth-date">Not recorded</dd></div>
-          <div><dt>Age</dt><dd id="patient-age">Not recorded</dd></div>
-          <div><dt>Gender</dt><dd id="patient-gender">Not recorded</dd></div>
-          <div><dt>Record status</dt><dd id="patient-status">Not recorded</dd></div>
+          <div class="mrn"><dt>MRN</dt><dd id="patient-mrn">Not recorded</dd></div>
+          <div class="birth"><dt>Birth date</dt><dd id="patient-birth-date">Not recorded</dd></div>
+          <div class="gender"><dt>Gender</dt><dd id="patient-gender">Not recorded</dd></div>
+          <div class="age"><dt>Age</dt><dd id="patient-age">Not recorded</dd></div>
         </dl>
       </header>
       <section class="card" aria-labelledby="summary-heading">
         <h2 id="summary-heading">Patient summary</h2>
         <p id="loading" class="status" role="status">Loading recent results…</p>
-        <p id="empty" class="status" hidden>The sandbox patient has no matching observations.</p>
+        <p id="empty" class="status" hidden>No matching results or procedures are recorded.</p>
         <p id="error" class="status error" role="alert" hidden></p>
         <dl id="results" class="results" aria-label="Patient summary" hidden>
-          <div class="result"><dt>Height</dt><dd id="height">Not recorded</dd></div>
-          <div class="result"><dt>Blood pressure</dt><dd id="blood-pressure">Not recorded</dd></div>
-          <div class="result"><dt>HDL</dt><dd id="hdl">Not recorded</dd></div>
-          <div class="result"><dt>LDL</dt><dd id="ldl">Not recorded</dd></div>
-          <div class="result"><dt>Procedure</dt><dd id="hip-procedure">Loading procedure…</dd></div>
+          <div class="result" hidden><dt>Height</dt><dd id="height">Not recorded</dd></div>
+          <div class="result" hidden><dt>Blood pressure</dt><dd id="blood-pressure">Not recorded</dd></div>
+          <div class="result" hidden><dt>HDL</dt><dd id="hdl">Not recorded</dd></div>
+          <div class="result" hidden><dt>LDL</dt><dd id="ldl">Not recorded</dd></div>
+          <div class="result" hidden><dt>Procedure</dt><dd id="hip-procedure">Loading procedure…</dd></div>
         </dl>
       </section>
       <section class="card" aria-labelledby="timeline-heading">
@@ -188,7 +191,6 @@
         return (id.type && id.type.coding || []).some(function (code) { return code.code === "MR"; });
       })[0];
       document.getElementById("patient-mrn").textContent = mrn && mrn.value || "Not recorded";
-      document.getElementById("patient-status").textContent = typeof patient.active === "boolean" ? (patient.active ? "Active" : "Inactive") : "Not recorded";
       document.getElementById("patient-gender").textContent = patient.gender || "Not recorded";
       document.getElementById("patient-birth-date").textContent = patient.birthDate || "Not recorded";
       document.getElementById("patient-age").textContent = formatAge(patient.birthDate);
@@ -199,10 +201,7 @@
     function showObservations(observations) {
       document.getElementById("loading").hidden = true;
       document.getElementById("results").hidden = false;
-      if (!observations.length) {
-        document.getElementById("empty").hidden = false;
-        return;
-      }
+      if (!observations.length) return;
       var latest = {};
       observations.forEach(function (item) {
         var date = observationDate(item);
@@ -279,6 +278,8 @@
     function setResult(id, value, item) {
       var node = document.getElementById(id);
       node.textContent = value || "Not recorded";
+      node.parentElement.hidden = !value || value === "Not recorded";
+      delete node.dataset.date;
       var date = item && observationDate(item);
       if (date) {
         var dateNode = document.createElement("span");
@@ -432,10 +433,8 @@
     // students see the right hip replacement and its date when available.
     function showHipProcedure(procedures) {
       var node = document.getElementById("hip-procedure");
-      if (!procedures.length) {
-        node.textContent = "No matching procedure recorded.";
-        return;
-      }
+      node.parentElement.hidden = !procedures.length;
+      if (!procedures.length) return;
       procedures.sort(function (a, b) {
         return Date.parse(b.performedDateTime || "") - Date.parse(a.performedDateTime || "");
       });
@@ -467,6 +466,7 @@
     // students see the newest items first and undated items last.
     function orderSummary() {
       var list = document.getElementById("results");
+      document.getElementById("empty").hidden = Array.from(list.children).some(function (row) { return !row.hidden; });
       Array.from(list.children).sort(function (a, b) {
         return dateValue(b.querySelector("dd").dataset.date) - dateValue(a.querySelector("dd").dataset.date);
       }).forEach(function (row) { list.appendChild(row); });
