@@ -31,7 +31,6 @@ After authorization, `index.html` calls `client.patient.read()` and uses `client
 | --- | --- |
 | Patient | `client.patient.read()` supplies the name, gender, birth date, age calculation, and MRN when available. |
 | Observation | `searchObservations()` requests LOINC 8302-2, 85354-9, 8480-6, 8462-4, 2085-9, and 13457-7 for height, blood pressure, HDL, and LDL. It reads quantities and blood pressure components. |
-| Procedure | `searchHipProcedure()` requests the patient’s procedures and filters for SNOMED CT 443435007, total replacement of the right hip joint. |
 | Condition | `searchConditions()` reads the patient’s conditions. The app uses code, clinical status, onset or recorded date, and abatement fields. |
 | Immunization | `searchAdditional()` reads the patient’s immunizations and displays vaccine names, status, and administration dates when available. |
 | AllergyIntolerance | `searchAdditional()` reads the patient’s allergies and intolerances and displays the coded name, status, and onset or recorded date. |
