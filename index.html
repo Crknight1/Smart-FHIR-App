@@ -98,7 +98,7 @@
             </select>
           </label>
         </div>
-        <p>Date filters use your local dates. Bars show ongoing disorders through today.</p>
+        <p>Date filters use your local dates. Bars show active conditions through today.</p>
         <div class="timeline-controls">
           <label for="timeline-start">From
             <input id="timeline-start" type="date">
@@ -376,15 +376,17 @@
         (item.onsetDateTime || (item.onsetPeriod && item.onsetPeriod.start) || item.recordedDate || "");
     }
 
-    // This checks whether a classified disorder has an open end. Resolved,
-    // inactive, and refuted records never extend to the current date.
-    function ongoingDisorder(item) {
-      if (!disorderConditions.has(item)) return false;
+    // This checks the clinical status and end fields. Active conditions
+    // extend through today when no end is recorded.
+    function ongoingCondition(item) {
       if (Object.keys(item).some(function (key) { return key.indexOf("abatement") === 0 && item[key] != null; }) || item.resolvedDate) return false;
-      var status = (item.clinicalStatus && item.clinicalStatus.coding || []).map(function (c) { return c.code; });
+      var status = (item.clinicalStatus && item.clinicalStatus.coding || []).map(function (c) { return (c.code || "").toLowerCase(); });
+      if (!status.length && item.clinicalStatus && item.clinicalStatus.text) status.push(item.clinicalStatus.text.toLowerCase());
       var verification = (item.verificationStatus && item.verificationStatus.coding || []).map(function (c) { return c.code; });
-      return !status.some(function (code) { return ["resolved", "inactive", "remission"].indexOf(code) >= 0; }) &&
-        !verification.some(function (code) { return ["refuted", "entered-in-error"].indexOf(code) >= 0; });
+      if (verification.some(function (code) { return ["refuted", "entered-in-error"].indexOf(code) >= 0; })) return false;
+      if (status.length) return status.some(function (code) { return ["active", "recurrence", "relapse"].indexOf(code) >= 0; }) &&
+        !status.some(function (code) { return ["resolved", "inactive", "remission"].indexOf(code) >= 0; });
+      return disorderConditions.has(item);
     }
 
     // This reads the patient's name list, gender, and birthDate; students see safe
@@ -767,7 +769,7 @@
           var coding = (item.code && item.code.coding || [])[0];
           var label = (item.code && item.code.text) || (coding && (coding.display || coding.code)) || "Condition";
           var date = conditionDate(item);
-          if (date) events.push({ label: label, type: "Condition", date: date, ongoing: ongoingDisorder(item) });
+          if (date) events.push({ label: label, type: "Condition", date: date, ongoing: ongoingCondition(item) });
         });
       }
       if (filter === "all" || filter === "Immunization" || filter === "AllergyIntolerance") {
@@ -839,7 +841,7 @@
       var height = y + 10;
       svg.setAttribute("viewBox", "0 0 900 " + height);
       svg.setAttribute("role", "img");
-      svg.setAttribute("aria-label", "Timeline of selected records. Bars show ongoing disorders.");
+      svg.setAttribute("aria-label", "Timeline of selected records. Bars show active conditions.");
       add("line", { x1: 155, y1: 32, x2: 835, y2: 32, stroke: "#526577", "stroke-width": 2 });
       var shownYears = new Set();
       for (var i = 0; i <= 4; i += 1) {
