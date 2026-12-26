@@ -2,20 +2,20 @@
 
 A static, patient-facing SMART on FHIR R4 app for viewing a sandbox patient’s recent history and sharing a summary through a SMART Health Link.
 
-- [Open the deployed app](https://crknight1.github.io/Smart-FHIR-App/)
-- [Start patient sign-in](https://crknight1.github.io/Smart-FHIR-App/launch.html)
-- [Source repository](https://github.com/Crknight1/Smart-FHIR-App)
+- Open the deployed app — `https://crknight1.github.io/Smart-FHIR-App/`
+- Start patient sign-in — `https://crknight1.github.io/Smart-FHIR-App/launch.html`
+- Source repository — `https://github.com/Crknight1/Smart-FHIR-App`
 
 ## Launch instructions
 
-1. Open the [app home page](https://crknight1.github.io/Smart-FHIR-App/).
+1. Open the app home page — `https://crknight1.github.io/Smart-FHIR-App/`.
 2. Select **Sign in**. The app starts a **standalone patient launch** against the SMART Health IT R4 sandbox.
 3. On the sandbox’s patient login page, select a synthetic patient and select **Login**. The demo login accepts any password if the page asks for one.
 4. The browser returns to `index.html`. Confirm that the patient’s name and demographics appear, followed by **Recent History** and the **Visual Timeline**. Available records depend on the selected patient.
 5. Use the timeline’s resource and date filters to explore the history. Select **Create SMART Health Link** at the bottom to generate a link and QR code when the browser supports the required features.
 6. Select **Sign out** to return to the home page. To see a different patient, sign in again and choose another sandbox patient.
 
-The default launch uses the settings in `launch.html` and requires no client secret or manual configuration. The health check is available at [health.html](https://crknight1.github.io/Smart-FHIR-App/health.html).
+The default launch uses the settings in `launch.html` and requires no client secret or manual configuration. The health check is available at health.html — `https://crknight1.github.io/Smart-FHIR-App/health.html`.
 
 ## Requirement 1: Working app and clear purpose
 
@@ -78,14 +78,6 @@ The app is read-only with respect to patient FHIR resources. It depends on the s
 The patient can select **Create SMART Health Link** to build an IPS-style FHIR document from the loaded patient, results, procedures, conditions, immunizations, and allergies. The browser compresses and encrypts the document, then embeds it in a SMART Health Link. The page displays a copyable viewer link and attempts to render a QR code. The viewer link points to `viewer.tcpdev.org` and carries the SHL in its URL fragment. The app does not upload the IPS to a hosting service.
 
 A recipient can open the link or scan the QR code with a compatible viewer to access the summary. This can reduce repeated intake entry by giving the recipient the patient’s existing information. The link contains the key needed to read the embedded data, so anyone with the link can access it. Share only with the intended recipient. Large summaries can produce dense or oversized QR codes. The copyable link remains available if QR rendering fails. Viewer compatibility and scanning depend on the receiving app and device.
-
-## Recording and submission checklist
-
-- Record the screen and microphone with OBS Studio. Aim for 6–8 minutes and keep the entire recording at or below 10:00.
-- Demonstrate the working app and explain requirements 1–5. Show the actual launch and data retrieval code, including the authorization-code and access-token exchange.
-- Demonstrate requirement 6 in the same recording. Show what a recipient can open with the link or QR code and explain how it reduces repeated entry.
-- Upload the recording to YouTube, watch it, and confirm reviewers can open it without requesting access.
-- Submit the deployed app link, repository link, README in the repository, and the YouTube link. Add the recording link here after uploading it.
 
 ## Project files
 
