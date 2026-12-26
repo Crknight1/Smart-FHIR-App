@@ -827,9 +827,16 @@
           item.endX = x(Math.min(max, item.until));
           item.shortLabel = item.label.length > 38 ? item.label.slice(0, 35) + "…" : item.label;
           var labelWidth = item.shortLabel.length * 8 + 14;
-          item.right = item.endX + labelWidth > 885;
-          var leftEdge = item.right ? item.px - labelWidth : item.px - 9;
-          var rightEdge = item.right ? item.endX + 9 : item.endX + labelWidth;
+          if (item.ongoing && item.endX > item.px) {
+            item.barWidth = Math.max(100, item.endX - item.px);
+            item.barX = Math.max(155, Math.min(item.px, 835 - item.barWidth));
+            item.right = false;
+          } else {
+            item.barWidth = 0;
+            item.right = item.endX + labelWidth > 885;
+          }
+          var leftEdge = item.barWidth ? item.barX : item.right ? item.px - labelWidth : item.px - 9;
+          var rightEdge = item.barWidth ? item.barX + item.barWidth : item.right ? item.endX + 9 : item.endX + labelWidth;
           var track = tracks.findIndex(function (edge) { return leftEdge > edge + 8; });
           if (track < 0) { track = tracks.length; tracks.push(0); }
           tracks[track] = rightEdge;
@@ -856,9 +863,9 @@
         add("text", { x: 8, y: lane.top + 5, "font-size": 16, fill: "#17212b" }, names[lane.type]);
         lane.items.forEach(function (item) {
           var mark;
-          if (item.ongoing && item.endX > item.px) {
-            mark = add("rect", { x: item.px, y: item.py - 7, width: item.endX - item.px,
-              height: 14, rx: 4, fill: colors[item.type], stroke: "#344454" });
+          if (item.barWidth) {
+            mark = add("rect", { x: item.barX, y: item.py - 12, width: item.barWidth,
+              height: 24, rx: 4, fill: colors[item.type], stroke: "#344454" });
           } else {
             mark = add("circle", { cx: item.px, cy: item.py, r: 8, fill: colors[item.type],
               stroke: "#344454", "stroke-width": 1.5 });
@@ -867,8 +874,15 @@
           title.textContent = item.label + " · " + new Date(item.time).toLocaleString() +
             (item.ongoing ? " · Ongoing through today" : "");
           mark.appendChild(title);
-          add("text", { x: item.right ? item.px - 13 : item.endX + 13, y: item.py + 5,
-            "text-anchor": item.right ? "end" : "start", "font-size": 15, fill: "#17212b" }, item.shortLabel);
+          if (item.barWidth) {
+            var capacity = Math.max(1, Math.floor((item.barWidth - 12) / 7));
+            var label = item.label.length > capacity ? item.label.slice(0, capacity - 1) + "…" : item.label;
+            add("text", { x: item.barX + item.barWidth / 2, y: item.py + 4,
+              "text-anchor": "middle", "font-size": 12, fill: "#17212b" }, label);
+          } else {
+            add("text", { x: item.right ? item.px - 13 : item.endX + 13, y: item.py + 5,
+              "text-anchor": item.right ? "end" : "start", "font-size": 15, fill: "#17212b" }, item.shortLabel);
+          }
         });
       });
       chart.appendChild(svg);
