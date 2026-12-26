@@ -98,13 +98,13 @@
             </select>
           </label>
         </div>
-        <p>Date and time filters use your local time. Bars show ongoing disorders through today.</p>
+        <p>Date filters use your local dates. Bars show ongoing disorders through today.</p>
         <div class="timeline-controls">
           <label for="timeline-start">From
-            <input id="timeline-start" type="datetime-local">
+            <input id="timeline-start" type="date">
           </label>
           <label for="timeline-end">To
-            <input id="timeline-end" type="datetime-local">
+            <input id="timeline-end" type="date">
           </label>
           <button id="timeline-reset" type="button">Clear filters</button>
         </div>
@@ -711,23 +711,34 @@
 
     // This draws dated summary items in Observation and Procedure lanes.
     // The filter changes the visible lanes; students can also read dates in the summary.
+    // This converts a selected local calendar date to the start or end of
+    // that day, so the To filter includes every time on the selected date.
+    function localDateBoundary(value, endOfDay) {
+      if (!value) return null;
+      var parts = value.split("-").map(Number);
+      if (parts.length !== 3) return NaN;
+      return endOfDay
+        ? new Date(parts[0], parts[1] - 1, parts[2] + 1).getTime() - 1
+        : new Date(parts[0], parts[1] - 1, parts[2]).getTime();
+    }
+
     function renderTimeline() {
       var filter = document.getElementById("timeline-filter").value;
       var startText = document.getElementById("timeline-start").value;
       var endText = document.getElementById("timeline-end").value;
-      var start = startText ? Date.parse(startText) : null;
-      var end = endText ? Date.parse(endText) : null;
+      var start = localDateBoundary(startText, false);
+      var end = localDateBoundary(endText, true);
       var chart = document.getElementById("timeline-chart");
       var empty = document.getElementById("timeline-empty");
       chart.textContent = "";
       chart.hidden = true;
       empty.hidden = false;
       if ((startText && !Number.isFinite(start)) || (endText && !Number.isFinite(end))) {
-        empty.textContent = "Enter a valid start and end date and time.";
+        empty.textContent = "Enter valid start and end dates.";
         return;
       }
       if (start !== null && end !== null && start >= end) {
-        empty.textContent = "The end date and time must be later than the start.";
+        empty.textContent = "The end date must be on or after the start date.";
         return;
       }
       var events = [];
@@ -830,14 +841,14 @@
       svg.setAttribute("role", "img");
       svg.setAttribute("aria-label", "Timeline of selected records. Bars show ongoing disorders.");
       add("line", { x1: 155, y1: 32, x2: 835, y2: 32, stroke: "#526577", "stroke-width": 2 });
-      var tickFormat = new Intl.DateTimeFormat("en", max - min < 86400000
-        ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
-        : { month: "short", day: "numeric", year: "numeric" });
+      var shownYears = new Set();
       for (var i = 0; i <= 4; i += 1) {
         var tick = min + (max - min) * i / 4, tx = x(tick);
+        var year = new Date(tick).getFullYear();
+        if (shownYears.has(year)) continue;
+        shownYears.add(year);
         add("line", { x1: tx, y1: 27, x2: tx, y2: height - 10, stroke: "#d5dee6" });
-        add("text", { x: tx, y: 20, "text-anchor": "middle", "font-size": 13, fill: "#344454" },
-          tickFormat.format(new Date(tick)));
+        add("text", { x: tx, y: 20, "text-anchor": "middle", "font-size": 13, fill: "#344454" }, String(year));
       }
       lanes.forEach(function (lane) {
         add("text", { x: 8, y: lane.top + 5, "font-size": 16, fill: "#17212b" }, names[lane.type]);
