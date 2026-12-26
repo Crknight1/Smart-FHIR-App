@@ -75,6 +75,7 @@
         <p id="empty" class="status" hidden>No matching history is recorded.</p>
         <p id="error" class="status error" role="alert" hidden></p>
         <p id="condition-error" class="status error" role="alert" hidden></p>
+        <p id="additional-error" class="status error" role="alert" hidden></p>
         <dl id="results" class="results" aria-label="Recent History" hidden>
           <div class="result" hidden><dt>Height</dt><dd id="height">Not recorded</dd></div>
           <div class="result" hidden><dt>Blood pressure</dt><dd id="blood-pressure">Not recorded</dd></div>
@@ -92,6 +93,8 @@
               <option value="Observation">Observations</option>
               <option value="Procedure">Procedures</option>
               <option value="Condition">Conditions</option>
+              <option value="Immunization">Immunizations</option>
+              <option value="AllergyIntolerance">Allergies and intolerances</option>
             </select>
           </label>
         </div>
@@ -122,7 +125,8 @@
   <script>
     var params = new URLSearchParams(location.search);
     var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
-    var currentPatient = null, currentObservations = [], currentProcedure = [], currentConditions = [];
+    var currentPatient = null, currentObservations = [], currentProcedure = [], currentConditions = [],
+      currentImmunizations = [], currentAllergies = [], disorderConditions = new Set();
 
     // This waits for the existing SMART authorization, reads the signed-in Patient,
     // then requests only that patient's matching observations; students see identity
@@ -136,19 +140,27 @@
         return Promise.all([
           searchObservations(client, client.patient.id),
           searchHipProcedure(client, client.patient.id),
-          searchConditions(client, client.patient.id).catch(function () {
+          searchConditions(client, client.patient.id).then(function (items) {
+            return classifyDisorders(client, items).then(function () { return items; });
+          }).catch(function () {
             var error = document.getElementById("condition-error");
             error.hidden = false;
             error.textContent = "We couldn't load conditions. Please try again.";
             return [];
-          })
+          }),
+          searchAdditional(client, "Immunization", client.patient.id),
+          searchAdditional(client, "AllergyIntolerance", client.patient.id)
         ]).then(function (rows) {
           currentObservations = rows[0];
           currentProcedure = rows[1].filter(isRightHipReplacement);
           currentConditions = rows[2];
+          currentImmunizations = rows[3];
+          currentAllergies = rows[4];
           showObservations(currentObservations);
           showHipProcedure(currentProcedure);
           showConditions(currentConditions);
+          showAdditionalHistory(currentImmunizations, "Immunization");
+          showAdditionalHistory(currentAllergies, "AllergyIntolerance");
           orderSummary();
           renderTimeline();
         }).catch(function () {
@@ -198,17 +210,67 @@
     // This searches Condition for the authorized patient and follows result pages.
     // The summary shows each recorded condition returned by the server.
     function searchConditions(client, patientId) {
+      return readPatientPages(client, "Condition", patientId);
+    }
+
+    // This reads the signed-in patient's Immunization or AllergyIntolerance
+    // pages. Failures leave the other history visible and show a message.
+    function searchAdditional(client, type, patientId) {
+      return readPatientPages(client, type, patientId).catch(function () {
+        var error = document.getElementById("additional-error");
+        error.hidden = false;
+        error.textContent += (error.textContent ? " " : "") +
+          (type === "Immunization" ? "Immunizations" : "Allergies and intolerances") + " could not be loaded.";
+        return [];
+      });
+    }
+
+    // This reads each page for the requested patient resource type.
+    function readPatientPages(client, type, patientId) {
       var records = [];
       function readPage(url) {
         return client.request(url).then(function (bundle) {
           (bundle.entry || []).forEach(function (entry) {
-            if (entry.resource && entry.resource.resourceType === "Condition") records.push(entry.resource);
+            if (entry.resource && entry.resource.resourceType === type) records.push(entry.resource);
           });
           var next = (bundle.link || []).filter(function (link) { return link.relation === "next"; })[0];
           return next && next.url ? readPage(next.url) : records;
         });
       }
-      return readPage("Condition?patient=" + encodeURIComponent(patientId) + "&_count=100");
+      return readPage(type + "?patient=" + encodeURIComponent(patientId) + "&_count=100");
+    }
+
+    // This checks explicit disorder labels and asks the server's SNOMED
+    // terminology service about other codes. Unclassified records remain dots.
+    function classifyDisorders(client, conditions) {
+      disorderConditions = new Set();
+      var checks = {};
+      return Promise.all(conditions.map(function (item) {
+        var codings = item.code && item.code.coding || [];
+        var explicit = codings.some(function (c) {
+          var code = c.code || "";
+          var icd = c.system === "http://hl7.org/fhir/sid/icd-10" || c.system === "http://hl7.org/fhir/sid/icd-10-cm";
+          return (c.display || "").trim().toLowerCase().endsWith("(disorder)") ||
+            (c.system === "http://snomed.info/sct" && (code === "64572001" || code === "44054006")) ||
+            (icd && (code === "E11" || code.startsWith("E11.")));
+        }) || (item.category || []).some(function (category) {
+          return (category.text || "").toLowerCase() === "disorder" || (category.coding || []).some(function (c) {
+            return (c.code || "").toLowerCase() === "disorder" || (c.display || "").toLowerCase() === "disorder";
+          });
+        });
+        if (explicit) { disorderConditions.add(item); return Promise.resolve(); }
+        var snomed = codings.filter(function (c) { return c.system === "http://snomed.info/sct" && c.code; })[0];
+        if (!snomed) return Promise.resolve();
+        if (!checks[snomed.code]) {
+          var query = "CodeSystem/$subsumes?system=" + encodeURIComponent("http://snomed.info/sct") +
+            "&codeA=64572001&codeB=" + encodeURIComponent(snomed.code);
+          checks[snomed.code] = client.request(query).then(function (result) {
+            var outcome = (result.parameter || []).filter(function (p) { return p.name === "outcome"; })[0];
+            return !!outcome && (outcome.valueCode === "subsumes" || outcome.valueCode === "equivalent");
+          }).catch(function () { return false; });
+        }
+        return checks[snomed.code].then(function (yes) { if (yes) disorderConditions.add(item); });
+      }));
     }
 
     // This reads the condition code and onset or recorded date for the history
@@ -243,6 +305,60 @@
         row.appendChild(value);
         list.appendChild(row);
       });
+    }
+
+    // This reads vaccineCode and occurrenceDateTime or allergy code and onset
+    // dates. Students see the vaccine or allergy and its recorded status.
+    function showAdditionalHistory(items, type) {
+      var list = document.getElementById("results");
+      items.forEach(function (item) {
+        var row = document.createElement("div");
+        row.className = "result";
+        var label = document.createElement("dt");
+        label.textContent = type === "Immunization" ? "Immunization" : "Allergy or intolerance";
+        var value = document.createElement("dd");
+        value.textContent = additionalLabel(item, type);
+        var status = type === "Immunization" ? item.status :
+          (item.clinicalStatus && item.clinicalStatus.coding && item.clinicalStatus.coding[0] || {}).code;
+        if (status) value.appendChild(document.createTextNode(" · " + status));
+        var date = additionalDate(item, type);
+        if (date) {
+          value.dataset.date = date;
+          var dateNode = document.createElement("span");
+          dateNode.className = "date";
+          dateNode.textContent = formatResultDate(date);
+          value.appendChild(dateNode);
+        }
+        row.appendChild(label);
+        row.appendChild(value);
+        list.appendChild(row);
+      });
+    }
+
+    // This reads the vaccine or allergen code for the history and timeline.
+    function additionalLabel(item, type) {
+      var concept = type === "Immunization" ? item.vaccineCode : item.code;
+      var coding = (concept && concept.coding || [])[0];
+      return (concept && concept.text) || (coding && (coding.display || coding.code)) ||
+        (type === "Immunization" ? "Vaccine not recorded" : "Allergy not recorded");
+    }
+
+    // This reads the administration date or the allergy onset and recorded
+    // date. Items without a date remain visible in history.
+    function additionalDate(item, type) {
+      return type === "Immunization" ? (item.occurrenceDateTime || "") :
+        (item.onsetDateTime || (item.onsetPeriod && item.onsetPeriod.start) || item.recordedDate || "");
+    }
+
+    // This checks whether a classified disorder has an open end. Resolved,
+    // inactive, and refuted records never extend to the current date.
+    function ongoingDisorder(item) {
+      if (!disorderConditions.has(item)) return false;
+      if (Object.keys(item).some(function (key) { return key.indexOf("abatement") === 0 && item[key] != null; }) || item.resolvedDate) return false;
+      var status = (item.clinicalStatus && item.clinicalStatus.coding || []).map(function (c) { return c.code; });
+      var verification = (item.verificationStatus && item.verificationStatus.coding || []).map(function (c) { return c.code; });
+      return !status.some(function (code) { return ["resolved", "inactive", "remission"].indexOf(code) >= 0; }) &&
+        !verification.some(function (code) { return ["refuted", "entered-in-error"].indexOf(code) >= 0; });
     }
 
     // This reads the patient's name list, gender, and birthDate; students see safe
