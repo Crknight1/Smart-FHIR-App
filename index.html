@@ -90,7 +90,7 @@
             </select>
           </label>
         </div>
-        <p>Dates are based on the results and procedures in the summary.</p>
+        <p>Shows loaded observations and procedures. Date and time filters use your local time.</p>
         <div class="timeline-controls">
           <label for="timeline-start">From date and time
             <input id="timeline-start" type="datetime-local">
@@ -146,7 +146,9 @@
     });
 
     document.getElementById("timeline-filter").addEventListener("change", renderTimeline);
+    document.getElementById("timeline-start").addEventListener("input", renderTimeline);
     document.getElementById("timeline-start").addEventListener("change", renderTimeline);
+    document.getElementById("timeline-end").addEventListener("input", renderTimeline);
     document.getElementById("timeline-end").addEventListener("change", renderTimeline);
     document.getElementById("timeline-reset").addEventListener("click", function () {
       document.getElementById("timeline-filter").value = "all";
@@ -473,43 +475,68 @@
     // This draws dated summary items in Observation and Procedure lanes.
     // The filter changes the visible lanes; students can also read dates in the summary.
     function renderTimeline() {
-      var labels = [
-        ["height", "Height", "Observation"], ["blood-pressure", "Blood pressure", "Observation"],
-        ["hdl", "HDL", "Observation"], ["ldl", "LDL", "Observation"],
-        ["hip-procedure", "Procedure", "Procedure"]
-      ];
       var filter = document.getElementById("timeline-filter").value;
-      var start = dateValue(document.getElementById("timeline-start").value);
-      var end = dateValue(document.getElementById("timeline-end").value);
+      var startText = document.getElementById("timeline-start").value;
+      var endText = document.getElementById("timeline-end").value;
+      var start = startText ? Date.parse(startText) : null;
+      var end = endText ? Date.parse(endText) : null;
       var chart = document.getElementById("timeline-chart");
       var empty = document.getElementById("timeline-empty");
       chart.textContent = "";
-      if (start && end && start > end) {
-        chart.hidden = true;
-        empty.hidden = false;
-        empty.textContent = "The end date and time must be after the start.";
+      chart.hidden = true;
+      empty.hidden = false;
+      if ((startText && !Number.isFinite(start)) || (endText && !Number.isFinite(end))) {
+        empty.textContent = "Enter a valid start and end date and time.";
         return;
       }
-      var events = labels.map(function (label) {
-        var date = document.getElementById(label[0]).dataset.date;
-        return { label: label[1], type: label[2], time: dateValue(date), date: date };
+      if (start !== null && end !== null && start >= end) {
+        empty.textContent = "The end date and time must be later than the start.";
+        return;
+      }
+
+      var codeLabels = {
+        "8302-2": "Height", "85354-9": "Blood pressure",
+        "8480-6": "Systolic pressure", "8462-4": "Diastolic pressure",
+        "2085-9": "HDL", "13457-7": "LDL"
+      };
+      var events = [];
+      if (filter !== "Procedure") {
+        currentObservations.forEach(function (item) {
+          var coding = (item.code && item.code.coding || []).filter(function (c) {
+            return c.system === "http://loinc.org" && codeLabels[c.code];
+          })[0];
+          var date = observationDate(item);
+          if (coding && date) events.push({ label: codeLabels[coding.code], type: "Observation", date: date });
+        });
+      }
+      if (filter !== "Observation") {
+        currentProcedure.forEach(function (item) {
+          var date = item.performedDateTime || (item.performedPeriod && item.performedPeriod.start);
+          if (date) events.push({ label: "Right hip replacement", type: "Procedure", date: date });
+        });
+      }
+      events = events.map(function (item) {
+        item.time = Date.parse(item.date);
+        return item;
       }).filter(function (item) {
-        return item.time && (filter === "all" || filter === item.type) &&
-          (!start || item.time >= start) && (!end || item.time <= end);
-      });
-      chart.hidden = !events.length;
-      empty.hidden = !!events.length;
-      empty.textContent = "No dated items to display for this selection.";
-      if (!events.length) return;
+        return Number.isFinite(item.time) && (start === null || item.time >= start) &&
+          (end === null || item.time <= end);
+      }).sort(function (a, b) { return a.time - b.time; });
+      if (!events.length) {
+        empty.textContent = "No dated items fall within these filters.";
+        return;
+      }
+
+      var times = events.map(function (item) { return item.time; });
+      var first = Math.min.apply(null, times), last = Math.max.apply(null, times);
+      var padding = Math.max((last - first) * .08, 60000);
+      var min = start === null ? first - padding : start;
+      var max = end === null ? last + padding : end;
+      if (max <= min) return;
+      function x(time) { return 155 + (time - min) / (max - min) * 680; }
 
       var ns = "http://www.w3.org/2000/svg";
       var svg = document.createElementNS(ns, "svg");
-      var both = filter === "all";
-      var height = both ? 260 : filter === "Observation" ? 180 : 125;
-      var bottom = height - 20;
-      svg.setAttribute("viewBox", "0 0 900 " + height);
-      svg.setAttribute("role", "img");
-      svg.setAttribute("aria-label", "Timeline of selected dated records");
       function add(tag, attrs, text) {
         var el = document.createElementNS(ns, tag);
         Object.keys(attrs).forEach(function (key) { el.setAttribute(key, attrs[key]); });
@@ -517,37 +544,58 @@
         svg.appendChild(el);
         return el;
       }
-      var times = events.map(function (item) { return item.time; });
-      var min = Math.min.apply(null, times), max = Math.max.apply(null, times);
-      var padding = Math.max((max - min) * .08, 30 * 86400000);
-      min -= padding; max += padding;
-      function x(time) { return 145 + (time - min) / (max - min) * 705; }
-      add("line", { x1: 145, y1: 32, x2: 850, y2: 32, stroke: "#526577", "stroke-width": 2 });
+      var types = filter === "all" ? ["Observation", "Procedure"] : [filter];
+      var lanes = [];
+      var y = 58;
+      types.forEach(function (type) {
+        var items = events.filter(function (item) { return item.type === type; });
+        if (!items.length) return;
+        var tracks = [];
+        items.forEach(function (item) {
+          var px = x(item.time);
+          var labelWidth = item.label.length * 8 + 14;
+          var right = px + labelWidth > 885;
+          var leftEdge = right ? px - labelWidth : px - 9;
+          var rightEdge = right ? px + 9 : px + labelWidth;
+          var track = tracks.findIndex(function (edge) { return leftEdge > edge + 8; });
+          if (track < 0) { track = tracks.length; tracks.push(0); }
+          tracks[track] = rightEdge;
+          item.px = px;
+          item.py = y + track * 30;
+          item.right = right;
+        });
+        lanes.push({ type: type, top: y, items: items });
+        y += Math.max(1, tracks.length) * 30 + 20;
+      });
+      var height = y + 10;
+      svg.setAttribute("viewBox", "0 0 900 " + height);
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", "Timeline within the selected date and time range");
+      add("line", { x1: 155, y1: 32, x2: 835, y2: 32, stroke: "#526577", "stroke-width": 2 });
+      var tickFormat = new Intl.DateTimeFormat("en", max - min < 86400000
+        ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
+        : { month: "short", day: "numeric", year: "numeric" });
       for (var i = 0; i <= 4; i += 1) {
         var tick = min + (max - min) * i / 4, tx = x(tick);
-        add("line", { x1: tx, y1: 27, x2: tx, y2: bottom, stroke: "#d5dee6" });
-        add("text", { x: tx, y: 20, "text-anchor": "middle", "font-size": 14, fill: "#344454" },
-          new Intl.DateTimeFormat("en", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(tick)));
+        add("line", { x1: tx, y1: 27, x2: tx, y2: height - 10, stroke: "#d5dee6" });
+        add("text", { x: tx, y: 20, "text-anchor": "middle", "font-size": 13, fill: "#344454" },
+          tickFormat.format(new Date(tick)));
       }
-      if (filter !== "Procedure") {
-        add("text", { x: 8, y: 84, "font-size": 16, fill: "#17212b" }, "Observation");
-      }
-      if (filter !== "Observation") {
-        add("text", { x: 8, y: both ? 218 : 85, "font-size": 16, fill: "#17212b" }, "Procedure");
-      }
-      if (both) add("line", { x1: 145, y1: 180, x2: 850, y2: 180, stroke: "#9aabbc" });
-      var obsIndex = 0;
-      events.forEach(function (item) {
-        var px = x(item.time);
-        var py = item.type === "Observation" ? 60 + (obsIndex++ % 4) * 30 : (both ? 215 : 80);
-        var circle = add("circle", { cx: px, cy: py, r: 8, fill: item.type === "Observation" ? "#a9cde8" : "#b9d894", stroke: "#344454", "stroke-width": 1.5 });
-        var title = document.createElementNS(ns, "title");
-        title.textContent = item.label + ": " + formatResultDate(item.date);
-        circle.appendChild(title);
-        var right = px > 715;
-        add("text", { x: px + (right ? -13 : 13), y: py + 5, "text-anchor": right ? "end" : "start", "font-size": 15, fill: "#17212b" }, item.label);
+      lanes.forEach(function (lane) {
+        add("text", { x: 8, y: lane.top + 5, "font-size": 16, fill: "#17212b" }, lane.type);
+        lane.items.forEach(function (item) {
+          var circle = add("circle", { cx: item.px, cy: item.py, r: 8,
+            fill: item.type === "Observation" ? "#a9cde8" : "#b9d894", stroke: "#344454", "stroke-width": 1.5 });
+          var title = document.createElementNS(ns, "title");
+          title.textContent = item.label + ": " + new Date(item.time).toLocaleString();
+          circle.appendChild(title);
+          add("text", { x: item.px + (item.right ? -13 : 13), y: item.py + 5,
+            "text-anchor": item.right ? "end" : "start", "font-size": 15, fill: "#17212b" }, item.label);
+        });
       });
       chart.appendChild(svg);
+      chart.hidden = false;
+      empty.hidden = true;
     }
 
     // This safely reads the Patient.name list and its text/given/family fields;
