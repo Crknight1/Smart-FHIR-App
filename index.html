@@ -283,7 +283,9 @@
     // status when available, and the recorded date in Recent History.
     function showConditions(conditions) {
       var list = document.getElementById("results");
-      conditions.forEach(function (item) {
+      latestHistory(conditions, function (item) { return item.code; }, function (item) {
+        return item.recordedDate || conditionDate(item);
+      }).forEach(function (item) {
         var row = document.createElement("div");
         row.className = "result";
         var label = document.createElement("dt");
@@ -311,7 +313,11 @@
     // dates. Students see the vaccine or allergy and its recorded status.
     function showAdditionalHistory(items, type) {
       var list = document.getElementById("results");
-      items.forEach(function (item) {
+      latestHistory(items, function (item) {
+        return type === "Immunization" ? item.vaccineCode : item.code;
+      }, function (item) {
+        return type === "Immunization" ? item.occurrenceDateTime : (item.recordedDate || additionalDate(item, type));
+      }).forEach(function (item) {
         var row = document.createElement("div");
         row.className = "result";
         var label = document.createElement("dt");
