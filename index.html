@@ -39,8 +39,6 @@
     button, select { padding: .45rem .7rem; }
     button { cursor: pointer; }
     textarea { width: 100%; min-height: 5rem; margin-top: .5rem; }
-    #shl-qr { margin-top: .75rem; }
-    #shl-qr canvas { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
     a { color: #064f87; }
     @media (max-width: 36rem) {
       .identity { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -111,14 +109,6 @@
         <p id="timeline-empty" class="status">No dated items to display yet.</p>
         <div class="timeline-scroll" id="timeline-chart" hidden></div>
       </section>
-      <section class="card" aria-labelledby="share-heading">
-        <h2 id="share-heading">Share your IPS</h2>
-        <p>Create an encrypted SMART Health Link containing this patient record, the requested results, and matching procedure.</p>
-        <button id="create-shl" type="button">Create SMART Health Link</button>
-        <p id="shl-status" class="status" role="status"></p>
-        <textarea id="shl-link" aria-label="SMART Health Link" hidden readonly></textarea>
-        <div id="shl-qr" aria-label="QR code for SMART Health Link"></div>
-      </section>
       <p><a href="./" id="sign-out">Sign out</a></p>
     </div>
   </main>
@@ -183,9 +173,6 @@
       document.getElementById("timeline-start").value = "";
       document.getElementById("timeline-end").value = "";
       renderTimeline();
-    });
-    document.getElementById("create-shl").addEventListener("click", function () {
-      createSmartHealthLink().catch(function (error) { document.getElementById("shl-status").textContent = "Could not create the health link. " + (error.message || String(error)); });
     });
     document.getElementById("sign-out").addEventListener("click", function (event) {
       event.preventDefault();
@@ -282,7 +269,7 @@
     // This reads the condition's code and clinical status. Students see a name,
     // status when available, and the recorded date in Recent History.
     // This keeps the newest record for each coded concept in Recent History.
-    // The timeline and IPS continue to use the full loaded lists.
+    // The timeline continues to use the full loaded lists.
     function latestHistory(items, conceptOf, dateOf) {
       var newest = new Map();
       var unnamed = [];
@@ -506,155 +493,11 @@
     }
 
     // This reads Procedure.code.coding for SNOMED-CT 443435007; students see only
-    // the requested total replacement of the right hip joint in the shared IPS.
+    // the requested total replacement of the right hip joint.
     function isRightHipReplacement(procedure) {
       return (procedure.code && procedure.code.coding || []).some(function (coding) {
         return coding.system === "http://snomed.info/sct" && coding.code === "443435007";
       });
-    }
-
-    // This builds a compact IPS document from the signed-in Patient and requested
-    // result fields; students share the identity, coded values, and dates they see on screen.
-    function buildIpsBundle() {
-      var allowed = ["8302-2", "85354-9", "8480-6", "8462-4", "2085-9", "13457-7"];
-      var observations = currentObservations.filter(function (item) {
-        return observationCodes(item).some(function (code) { return allowed.indexOf(code) !== -1; });
-      }).map(function (item, index) {
-        var copy = {
-          resourceType: "Observation",
-          id: "result-" + index,
-          status: item.status || "final",
-          code: item.code,
-          subject: { reference: "Patient/" + currentPatient.id }
-        };
-        if (item.effectiveDateTime) copy.effectiveDateTime = item.effectiveDateTime;
-        else if (item.issued) copy.issued = item.issued;
-        if (item.valueQuantity) copy.valueQuantity = item.valueQuantity;
-        if (item.component) copy.component = item.component;
-        return copy;
-      });
-      var patient = {
-        resourceType: "Patient",
-        id: currentPatient.id,
-        name: currentPatient.name,
-        gender: currentPatient.gender,
-        birthDate: currentPatient.birthDate
-      };
-      var procedures = (currentProcedure || []).map(function (item, index) {
-        var copy = {
-          resourceType: "Procedure",
-          id: "procedure-" + index,
-          status: item.status || "completed",
-          code: item.code,
-          subject: { reference: "Patient/" + currentPatient.id }
-        };
-        if (item.performedDateTime) copy.performedDateTime = item.performedDateTime;
-        else if (item.performedPeriod) copy.performedPeriod = item.performedPeriod;
-        return copy;
-      });
-      var conditions = currentConditions.map(function (item, index) {
-        var copy = { resourceType: "Condition", id: "condition-" + index, code: item.code,
-          subject: { reference: "Patient/" + currentPatient.id } };
-        ["clinicalStatus", "verificationStatus", "onsetDateTime", "onsetPeriod", "abatementDateTime", "abatementPeriod", "abatementAge", "abatementRange", "abatementString", "recordedDate"].forEach(function (field) {
-          if (item[field]) copy[field] = item[field];
-        });
-        return copy;
-      });
-      var immunizations = currentImmunizations.map(function (item, index) {
-        var copy = { resourceType: "Immunization", id: "immunization-" + index, status: item.status,
-          vaccineCode: item.vaccineCode, patient: { reference: "Patient/" + currentPatient.id } };
-        if (item.occurrenceDateTime) copy.occurrenceDateTime = item.occurrenceDateTime;
-        else if (item.occurrenceString) copy.occurrenceString = item.occurrenceString;
-        return copy;
-      });
-      var allergies = currentAllergies.map(function (item, index) {
-        var copy = { resourceType: "AllergyIntolerance", id: "allergy-" + index,
-          patient: { reference: "Patient/" + currentPatient.id } };
-        ["code", "clinicalStatus", "verificationStatus", "type", "category", "criticality",
-          "onsetDateTime", "onsetPeriod", "recordedDate", "reaction"].forEach(function (field) {
-          if (item[field]) copy[field] = item[field];
-        });
-        return copy;
-      });
-      var resources = [patient].concat(observations, procedures, conditions, immunizations, allergies);
-      var entries = resources.map(function (item) {
-        return { fullUrl: "urn:uuid:" + item.resourceType + "-" + item.id, resource: item };
-      });
-      var composition = {
-        resourceType: "Composition", id: "ips-composition", status: "final",
-        type: { coding: [{ system: "http://loinc.org", code: "60591-5", display: "Patient summary Document" }] },
-        subject: { reference: "urn:uuid:Patient-" + patient.id }, date: new Date().toISOString(),
-        title: "International Patient Summary", author: [{ display: "SMART Patient App" }],
-        section: [
-          { title: "Results", code: { coding: [{ system: "http://loinc.org", code: "30954-2" }] }, entry: observations.map(function (item) { return { reference: "urn:uuid:Observation-" + item.id }; }) },
-          { title: "Procedures", entry: procedures.map(function (item) { return { reference: "urn:uuid:Procedure-" + item.id }; }) },
-          { title: "Problems", code: { coding: [{ system: "http://loinc.org", code: "11450-4" }] }, entry: conditions.map(function (item) { return { reference: "urn:uuid:Condition-" + item.id }; }) },
-          { title: "Immunizations", code: { coding: [{ system: "http://loinc.org", code: "11369-6" }] }, entry: immunizations.map(function (item) { return { reference: "urn:uuid:Immunization-" + item.id }; }) },
-          { title: "Allergies and intolerances", code: { coding: [{ system: "http://loinc.org", code: "48765-2" }] }, entry: allergies.map(function (item) { return { reference: "urn:uuid:AllergyIntolerance-" + item.id }; }) }
-        ]
-      };
-      entries.unshift({ fullUrl: "urn:uuid:Composition-ips-composition", resource: composition });
-      return { resourceType: "Bundle", type: "document", timestamp: new Date().toISOString(), entry: entries };
-    }
-
-    // This compresses and encrypts the IPS in the browser, then creates an
-    // embedded SMART Health Link; students see a smaller QR code without any upload.
-    async function createSmartHealthLink() {
-      var status = document.getElementById("shl-status");
-      status.textContent = "Compressing and encrypting your IPS…";
-      if (typeof CompressionStream === "undefined") {
-        throw new Error("This browser cannot compress the IPS for a QR code. Try a current browser.");
-      }
-      var plain = new TextEncoder().encode(JSON.stringify(buildIpsBundle()));
-      var compressedStream = new Blob([plain]).stream().pipeThrough(new CompressionStream("deflate-raw"));
-      var compressed = new Uint8Array(await new Response(compressedStream).arrayBuffer());
-      var keyBytes = crypto.getRandomValues(new Uint8Array(32));
-      var iv = crypto.getRandomValues(new Uint8Array(12));
-      var protectedHeader = base64url(JSON.stringify({
-        alg: "dir", enc: "A256GCM", cty: "application/fhir+json", zip: "DEF"
-      }));
-      var cryptoKey = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["encrypt"]);
-      var encryptedWithTag = new Uint8Array(await crypto.subtle.encrypt({
-        name: "AES-GCM", iv: iv, additionalData: new TextEncoder().encode(protectedHeader), tagLength: 128
-      }, cryptoKey, compressed));
-      var tagStart = encryptedWithTag.length - 16;
-      var encrypted = protectedHeader + ".." + base64url(iv) + "." +
-        base64url(encryptedWithTag.slice(0, tagStart)) + "." +
-        base64url(encryptedWithTag.slice(tagStart));
-      var payload = {
-        embedded: encrypted,
-        key: base64url(keyBytes),
-        label: "International Patient Summary",
-        v: 1
-      };
-      var link = "shlink:/" + base64url(JSON.stringify(payload));
-      var viewer = "https://viewer.tcpdev.org/shlink.html#" + link;
-      var box = document.getElementById("shl-link");
-      box.hidden = false;
-      box.value = viewer;
-      var qr = document.getElementById("shl-qr");
-      qr.textContent = "";
-      var canvas = document.createElement("canvas");
-      qr.appendChild(canvas);
-      var qrModule = await import("https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm");
-      var toCanvas = qrModule.toCanvas || (qrModule.default && qrModule.default.toCanvas);
-      if (!toCanvas) throw new Error("QR code support is unavailable. Copy the link above instead.");
-      try {
-        await toCanvas(canvas, viewer, { width: 480, errorCorrectionLevel: "L", margin: 4 });
-        status.textContent = "Your encrypted SMART Health Link is ready. Share it only with someone you trust.";
-      } catch (error) {
-        qr.textContent = "This link could not be rendered as a QR code. Copy the link above to share it.";
-        status.textContent = "Your encrypted SMART Health Link is ready to copy. Share it only with someone you trust.";
-      }
-    }
-
-    // This encodes text or bytes as base64url for JWE and SMART Health Link fields;
-    // students see the compact encrypted link in the copy box and QR code.
-    function base64url(value) {
-      var bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
-      var binary = "";
-      bytes.forEach(function (byte) { binary += String.fromCharCode(byte); });
-      return btoa(binary).replace(/=+$/g, "").split("+").join("-").split("/").join("_");
     }
 
     // This requests only the signed-in patient's Procedure resources and filters
